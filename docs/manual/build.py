@@ -247,7 +247,11 @@ def render_chapter(file: str, cid: str, slug_maps) -> tuple[str, list[tuple[int,
     def callout(m):
         kind = m.group(1)
         return f'<blockquote class="callout {kind.lower()}">\n<p><b class="callout-title">{CALLOUTS[kind]}</b> '
+    # Markdown merges two blockquotes separated only by a blank line: split them again
+    body = re.sub(r"</p>\s*<p>(?=\[!(?:NOTE|TIP|WARNING|IMPORTANT)\])", "</p>\n</blockquote>\n<blockquote>\n<p>", body)
     body = re.sub(r"<blockquote>\s*<p>\[!(NOTE|TIP|WARNING|IMPORTANT)\]\s*", callout, body)
+    if left := re.search(r"\[!(?:NOTE|TIP|WARNING|IMPORTANT)\]", body):
+        raise ManualError(f"{file}: call-out marker not at the start of a blockquote: {left.group(0)}")
     # GitHub-style "\|" (a pipe inside a table cell) is shown as "|", also inside code
     body = re.sub(r"<td>.*?</td>", lambda m: m.group(0).replace("\\|", "|"), body, flags=re.S)
     # web links open outside the manual: in the desktop app, in the system browser
