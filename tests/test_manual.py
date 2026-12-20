@@ -54,6 +54,17 @@ def test_every_chapter_file_is_built():
     assert listed == set(_sources()), "a chapter is missing from CHAPTERS, or a listed file is missing"
 
 
+def test_callouts_are_rendered():
+    """Every "> [!KIND]" opens its own call-out, also right after another call-out (Markdown merges
+    two blockquotes separated only by a blank line); no marker is left visible."""
+    page = _page()
+    body = re.sub(r"<(pre|code|script)\b.*?</\1>", "", page, flags=re.S)
+    assert not re.search(r"\[!(NOTE|TIP|WARNING|IMPORTANT)\]", body)
+    markers = sum(len(re.findall(r"^> \[!(?:NOTE|TIP|WARNING|IMPORTANT)\]", _outside_code(md), re.M))
+                  for md in _sources().values())
+    assert page.count('<blockquote class="callout ') == markers > 0
+
+
 def test_formulas_are_converted():
     page = _page()
     body = re.sub(r"<(pre|code|script)\b.*?</\1>", "", page, flags=re.S)
