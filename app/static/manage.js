@@ -22,7 +22,8 @@ async function mgRefresh() {
   $$("#page-corpora [data-desktop], #page-settings [data-desktop]").forEach(x => { x.hidden = !st.desktop; });
   $("#mg-quit").hidden = !(st.desktop && !hasBridge());
   $$("#page-corpora .browse, #page-settings .browse").forEach(b => { b.hidden = !hasBridge(); });
-  $("#mg-first").hidden = S.corpora.length > 0 || !!(st.misplaced || []).length;
+  $("#mg-first").hidden = S.corpora.length > 0 || S.unreadable.length > 0 || !!(st.misplaced || []).length;
+  mgRenderUnreadable();
   mgRenderMisplaced();
   mgFillSettings();
   if (typeof upRender === "function") upRender();
@@ -107,9 +108,7 @@ async function mgCorporaChanged(deleted) {
   if (!S.corpora.length) {
     S.corpus = null; S.info = null;
     $("#corpus-size").textContent = "no corpus";
-  } else if (deleted && deleted === before) {
-    await switchCorpus(S.corpus);
-  } else if (!before && S.corpus) {
+  } else if (S.corpus !== before || deleted === before) {
     await switchCorpus(S.corpus);
   } else if (S.corpus) {
     await loadInfo();
@@ -127,6 +126,13 @@ async function mgInvindex(r) {
 }
 
 // ------------------------------------------------------------------ corpora in the wrong place
+function mgRenderUnreadable() {
+  $("#mg-unreadable").hidden = !S.unreadable.length;
+  $("#mg-unreadable-table").replaceChildren(
+    el("thead", {}, el("tr", {}, ["Folder", "Error"].map(h => el("th", {}, h)))),
+    el("tbody", {}, S.unreadable.map(u => el("tr", {}, el("td", { class: "mg-path" }, u.path), el("td", { class: "mg-path" }, u.error)))));
+}
+
 // After the data folder is changed, the old data folder is easily moved *into* the new one
 // (<new>\data\corpora\<corpus>) instead of its contents; the server finds such folders
 // (app/relocate.py) and can move them into <data folder>\corpora.
@@ -518,6 +524,12 @@ function mgInit() {
   $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));
   $$("#page-corpora .browse, #page-settings .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));
   $("#mg-save").addEventListener("click", mgSaveSettings);
+  $("#mg-unreadable-retry").addEventListener("click", async e => {
+    const b = e.currentTarget;
+    b.disabled = true; showError("");
+    try { await mgCorporaChanged(); } catch (x) { showError(x.message); }
+    b.disabled = false;
+  });
   $("#mg-misplaced-all").addEventListener("click", () => mgRelocate(null));
   $("#mg-open").addEventListener("click", async () => { try { await api("/api/manage/open", {}); } catch (e) { showError(e.message); } });
   $("#mg-quit").addEventListener("click", async () => {

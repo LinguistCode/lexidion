@@ -1503,6 +1503,42 @@ def test_misplaced_corpus_is_explained_and_moved(browser, tmp_path, scheme):
     assert not errors, "\n".join(errors)
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_unreadable_corpus_is_explained(browser, tmp_path, scheme):
+    """A corpus folder that the drive cannot read, here a damaged index: the app opens on another corpus,
+    says which one is missing, and Try again brings it back."""
+    data = tmp_path / "data"
+    write_index(data / "corpora" / "good", random_docs(n_docs=6), "Good corpus")
+    write_index(data / "corpora" / "lost", random_docs(n_docs=6), "Lost corpus")
+    meta = data / "corpora" / "lost" / "index" / "meta.json"
+    saved = meta.read_bytes()
+    meta.write_bytes(b"")
+    with serve(data) as server:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+        ctx.add_init_script("localStorage.setItem('corpus.corpus', JSON.stringify('lost'))")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+        page.goto(server + "/")
+        page.wait_for_selector("#error:not([hidden])")
+        assert "“lost” cannot be read" in page.inner_text("#error")
+        assert page.input_value("#corpus") == "good"
+        page.goto(server + "/#corpora")
+        _wait_corpora_page(page, server, "#mg-unreadable:not([hidden])", errors)
+        assert str(data / "corpora" / "lost") in page.inner_text("#mg-unreadable")
+        page.mouse.move(5, 895)
+        low = page.evaluate(AUDIT)
+        assert not low, low
+        meta.write_bytes(saved)
+        page.click("#mg-unreadable-retry")
+        page.wait_for_selector("#mg-unreadable", state="hidden")
+        page.wait_for_function("document.querySelector('#corpus').value === 'lost'")
+        page.wait_for_function("S.info && S.info.name === 'Lost corpus'")
+        ctx.close()
+    assert not errors, "\n".join(errors)
+
+
 REANN_VERT = """<doc filename="Bush/2001/a.txt">
 <p>
 <s>

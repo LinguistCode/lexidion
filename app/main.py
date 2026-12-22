@@ -26,6 +26,7 @@ from . import reading
 from .coding import CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
+from .patient import Patient
 from . import xlsx
 from .cql import CQLError
 
@@ -40,6 +41,27 @@ REF_DIR = DATA_DIR / "reference"
 
 
 # ---------------------------------------------------------------- corpus registry
+def _subfolders(root: Path) -> list[Path]:
+    try:
+        return [d for d in root.iterdir() if d.is_dir()]
+    except FileNotFoundError:
+        return []
+
+
+def _has_index(d: Path) -> bool:
+    """Is there a corpus in folder `d`? OSError when the folder cannot be read (Path.exists alone
+    would answer False, and the corpus would vanish without a word)."""
+    try:
+        os.stat(d / "index" / "meta.json")
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        try:
+            os.scandir(d).close()       # no index, or a folder that cannot be listed?
+        except FileNotFoundError:
+            pass
+        return False
+
+
 class Registry:
     """Corpora live in data/corpora/<id>/index (plus a legacy data/index, shown as "main").
     Loaded lazily; the least recently used one is unloaded when more than MAX_LOADED are open."""
@@ -48,45 +70,85 @@ class Registry:
         self.data_dir = data_dir
         self.loaded: OrderedDict[str, Corpus] = OrderedDict()
         self.lock = threading.Lock()
+        self.patient = Patient()             # the data folder may be on a cloud or network drive
+        self.reported: set[str] = set()      # unreadable folders already in the log
 
-    def available(self) -> dict[str, Path]:
-        out = {}
+    def scan(self) -> tuple[dict[str, Path], dict[str, dict]]:
+        """(corpora, unreadable): the corpora found, and the folders the drive could not read, as
+        {folder name: {id, path, error}} ("" for the corpora folder itself)."""
         root = self.data_dir / "corpora"
-        if root.is_dir():
-            for d in sorted(root.iterdir()):
-                if (d / "index" / "meta.json").exists():
-                    out[d.name] = d
+        (dirs, err), = self.patient.run({"root": lambda: _subfolders(root)}).values()
+        bad = {}
+        if err is not None:
+            bad[""] = {"id": "", "path": str(root), "error": str(err)}
+        found = self.patient.run({d: (lambda d=d: _has_index(d)) for d in dirs or []})
+        out = {}
+        for d, (ok, err) in found.items():
+            if err is not None:
+                bad[d.name] = {"id": d.name, "path": str(d), "error": str(err)}
+            elif ok:
+                out[d.name] = d
+        out = dict(sorted(out.items()))
         if (self.data_dir / "index" / "meta.json").exists() and "main" not in out:
             out["main"] = self.data_dir
-        return out
+        self._report(bad)
+        return out, bad
 
-    def listing(self):
+    def _report(self, bad: dict[str, dict]):
+        for cid, b in bad.items():
+            if cid not in self.reported:
+                print(f"WARNING: cannot read {b['path']}: {b['error']}", flush=True)
+        self.reported = set(bad)
+
+    def available(self) -> dict[str, Path]:
+        return self.scan()[0]
+
+    def _row(self, cid: str, d: Path) -> dict:
+        idx = d / "index"
+        meta = json.loads((idx / "meta.json").read_text(encoding="utf-8"))
+        name = meta.get("name", cid)
+        if d == self.data_dir:
+            name += " (old index)"   # legacy data/index from before multi-corpus support
+        return {"id": cid, "name": name, "tokens": meta.get("n_tokens"),
+                "docs": meta.get("n_docs"), "built": meta.get("built"),
+                "loaded": cid in self.loaded, "model": meta.get("model"),
+                "language": meta.get("language"), "legacy": d == self.data_dir,
+                "inverted_index": all((idx / f"{a}.inv.npy").exists() for a in meta.get("attrs", [])),
+                "semantic_tags": "sem" in meta.get("attrs", []),
+                "bytes": sum(f.stat().st_size for f in idx.iterdir() if f.is_file())}
+
+    def overview(self) -> tuple[list[dict], list[dict]]:
+        """(rows, unreadable): what the interface shows of each corpus, and the folders that could
+        not be read."""
+        av, bad = self.scan()
         rows = []
-        for cid, d in self.available().items():
-            try:
-                meta = json.loads((d / "index" / "meta.json").read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            name = meta.get("name", cid)
-            if d == self.data_dir:
-                name += " (old index)"   # legacy data/index from before multi-corpus support
-            idx = d / "index"
-            rows.append({"id": cid, "name": name, "tokens": meta.get("n_tokens"),
-                         "docs": meta.get("n_docs"), "built": meta.get("built"),
-                         "loaded": cid in self.loaded, "model": meta.get("model"),
-                         "language": meta.get("language"), "legacy": d == self.data_dir,
-                         "inverted_index": all((idx / f"{a}.inv.npy").exists() for a in meta.get("attrs", [])),
-                         "semantic_tags": "sem" in meta.get("attrs", []),
-                         "bytes": sum(f.stat().st_size for f in idx.iterdir() if f.is_file())})
+        got = self.patient.run({("row", cid): (lambda c=cid, d=d: self._row(c, d)) for cid, d in av.items()})
+        for (_, cid), (row, err) in got.items():
+            if err is None:
+                rows.append(row)
+            else:
+                why = f"damaged index/meta.json ({err})" if isinstance(err, ValueError) else str(err)
+                bad[cid] = {"id": cid, "path": str(av[cid]), "error": why}
         rows.sort(key=lambda r: r["name"].casefold())
-        return rows
+        return rows, sorted(bad.values(), key=lambda b: b["id"])
+
+    def listing(self) -> list[dict]:
+        return self.overview()[0]
+
+    @staticmethod
+    def first(ids) -> str | None:
+        """The corpus opened when none is asked for."""
+        return min(ids, key=lambda k: (k != "main", k), default=None)
 
     def default_id(self):
-        av = self.available()
+        av, bad = self.scan()
+        if not av and bad:
+            b = next(iter(bad.values()))
+            raise HTTPException(503, f"{b['path']} cannot be read: {b['error']}")
         if not av:
             raise HTTPException(503, "No corpus yet. Create one on the Corpora page "
                                      "(or with build_corpus.py, see the manual's appendix).")
-        return next(iter(sorted(av, key=lambda k: (k != "main", k))))
+        return self.first(av)
 
     def get(self, cid: str | None) -> Corpus:
         cid = cid or self.default_id()
@@ -95,7 +157,9 @@ class Registry:
             if c is not None:
                 self.loaded.move_to_end(cid)
                 return c
-            av = self.available()
+            av, bad = self.scan()
+            if cid in bad:
+                raise HTTPException(503, f"Corpus '{cid}' cannot be read: {bad[cid]['error']} ({bad[cid]['path']})")
             if cid not in av:
                 raise HTTPException(404, f"Unknown corpus '{cid}'")
             t = time.time()
@@ -114,12 +178,17 @@ class Registry:
 registry = Registry(DATA_DIR)
 
 
-@asynccontextmanager
-async def lifespan(_app):
+def _preload(reg: Registry):
     try:
-        registry.get(None)
+        reg.get(None)
     except HTTPException as ex:
         print(f"WARNING: {ex.detail}", flush=True)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # in the background: on a slow drive the interface must not wait for it to open
+    threading.Thread(target=_preload, args=(registry,), name="preload", daemon=True).start()
     yield
     if manage_router.jobs is not None:
         manage_router.jobs.shutdown()     # stop running builds with the server
@@ -416,7 +485,8 @@ class SplitReq(BaseModel):
 # ---------------------------------------------------------------- endpoints
 @app.get("/api/corpora")
 def corpora():
-    return {"corpora": registry.listing(), "default": registry.default_id() if registry.available() else None,
+    rows, unreadable = registry.overview()
+    return {"corpora": rows, "unreadable": unreadable, "default": registry.first(r["id"] for r in rows),
             # the PDF of the manual is made when the Windows app is built (docs/manual/pdf.py), not tracked
             "manual_pdf": (STATIC / "manual" / "lexidion-manual.pdf").is_file()}
 

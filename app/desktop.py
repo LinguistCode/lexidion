@@ -140,7 +140,11 @@ def copy_demo(cfg: Path, data: Path) -> list[str]:
     for src in sorted((DEMO / "corpora").iterdir()):
         dst = data / "corpora" / src.name
         if src.is_dir() and not dst.exists():
-            shutil.copytree(src, dst)
+            try:
+                shutil.copytree(src, dst)
+            except OSError:
+                shutil.rmtree(dst, ignore_errors=True)     # not half a corpus
+                raise
             copied.append(src.name)
     write_settings(cfg, {"demo_copied": True})
     return copied
@@ -243,10 +247,12 @@ def main(argv=None):
     try:
         data.mkdir(parents=True, exist_ok=True)
     except OSError as ex:
-        message_box(f"The data folder {data} cannot be created ({ex}).\n\nUsing {cfg / 'data'} instead.", error=True)
+        # the setting is kept: the drive (cloud, network, USB) may only be missing for now
+        message_box(f"The data folder {data} cannot be opened ({ex}).\n\nUsing {cfg / 'data'} this time. "
+                    f"If the folder is on a cloud, network or removable drive, connect it and restart {APP_NAME}.",
+                    error=True)
         data = (cfg / "data").resolve()
         data.mkdir(parents=True, exist_ok=True)
-        write_settings(cfg, {"data_dir": ""})
 
     port = a.port or int(settings.get("port") or DEFAULT_PORT)
     if not a.self_test and running_instance(port, data):
@@ -258,9 +264,12 @@ def main(argv=None):
         return 0
     if not port_free(port):
         port = free_port()
-    copied = copy_demo(cfg, data)
-    if copied:
-        log.info("demo corpus copied: %s", ", ".join(copied))
+    try:
+        copied = copy_demo(cfg, data)
+        if copied:
+            log.info("demo corpus copied: %s", ", ".join(copied))
+    except OSError:                       # tried again at the next start
+        log.error("demo corpus not copied:\n%s", traceback.format_exc())
 
     os.environ.update(CORPUS_DATA=str(data), CORPUS_CONFIG=str(cfg), CORPUS_JOBS="1", CORPUS_DESKTOP="1")
     if os.name == "nt":
