@@ -2387,7 +2387,9 @@ function init() {
 
   $("#corpus").addEventListener("change", () => switchCorpus($("#corpus").value));
   $("#kw-refcorpus").addEventListener("change", loadRefCorpusSubs);
-  loadCorpora().then(loadInfo).then(() => {
+  // setPage and loadInfo use the scripts after this one: a quick answer of the server must wait for them
+  const scripts = document.readyState === "complete" ? null : new Promise(done => document.addEventListener("DOMContentLoaded", done, { once: true }));
+  loadCorpora().then(() => scripts).then(loadInfo).then(() => {
     if (S.info) {
       const sc = store.get("subc." + S.corpus, "");
       if ([...$("#subc").options].some(o => o.value === sc)) setSubc(sc);

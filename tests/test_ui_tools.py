@@ -199,3 +199,20 @@ def test_every_tool_page_after_a_change_of_corpus(page):
     _settled(page)
     assert page.evaluate("[WL.res, CA.res].every(x => !x)") and page.text_content("#fr-table") == ""
     assert page.is_disabled("#wl-csv")
+
+
+# last: serve() replaces the module that the server of `site` runs
+def test_the_corpora_page_is_filled_when_its_script_comes_last(browser, tmp_path):  # noqa: F811
+    """The list of corpora is answered before manage.js is there: the first-run page stayed empty."""
+    import time
+    with serve(tmp_path) as url:
+        ctx = browser.new_context()
+        p = ctx.new_page()
+
+        def late(route):
+            time.sleep(0.6)
+            route.continue_()
+        p.route("**/manage.js*", late)
+        p.goto(url + "/#kwic")
+        p.wait_for_selector("#mg-first", state="visible", timeout=5000)
+        ctx.close()
