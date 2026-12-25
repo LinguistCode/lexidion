@@ -229,6 +229,45 @@ def test_files_not_in_utf8_are_listed_in_corpus_info(page):
     assert "2 files read as Windows-1252" in text and "old/a.txt" in text
 
 
+def test_overlapping_subcorpora_are_explained(site, page):
+    """Speaker A and Early share documents: pairs without a test, and keywords counted in the focus only."""
+    _query(page)
+    a, early, b = page.ids["Speaker A"], page.ids["Early"], page.ids["Speaker B"]
+    page.evaluate("""async ids => { buildCmpOptions(); $('#cmp-by').value = '__subc'; $('#cmp-boot').selectedIndex = 1;
+        $$('#cmp-subcs input').forEach(i => { i.checked = ids.includes(i.value); }); await runCmp(); }""", [a, b, early])
+    rows = page.eval_on_selector_all("#cmp-pairs tbody tr", "rs => rs.map(r => r.textContent)")
+    assert len(rows) == 3 and sum("not tested" in r for r in rows) == 2
+    assert "no test is made" in page.text_content("#cmp-stats") and "3 pairs (Bonferroni ×1)" in page.text_content("#cmp-summary")
+    page.evaluate("""async ([f, r]) => { $('#kw-focus').value = f; $('#kw-reftype').value = 'subcorpus'; syncRefType();
+        $('#kw-refsub').value = r; await runKw(); }""", [a, early])
+    assert "counted in the focus only" in page.text_content("#kw-summary")
+    assert "documents of the focus (" in page.evaluate("kwNote(...S.kwRes)")
+    page.evaluate("""async ids => { location.hash = '#ca'; $('#cor-by').value = '__subc'; caSyncParts();
+        $$('#cor-subcs input').forEach(i => { i.checked = ids.includes(i.value); }); caSyncParts(); $('#cor-min').value = 1; await runCa(); }""", [a, b, early])
+    text = page.text_content("#cor-stats")
+    assert "Active columns share documents: Speaker A and Early" in text.replace("Early and Speaker A", "Speaker A and Early") and "χ² of the table" not in text
+
+
+def test_collocations_say_that_the_query_searches_some_documents(page):
+    page.evaluate("async () => { setQuery({ qtype: 'cql', text: '[lemma=\"fear\"] within <doc speaker=\"A\"/>' }); await runColl(); }")
+    assert "documents that the query searches" in page.text_content("#c-summary")
+
+
+def test_the_tree_of_many_points_is_drawn_from_its_top(page):
+    """1,500 points, two merges at a time: the drawing keeps 60 leaves that hold every point."""
+    n = page.evaluate(r"""() => {
+      const n = 1500, pts = Array.from({ length: n }, (_, i) => ({ label: 'w' + i, f: n - i }));
+      const merges = [], heights = []; let nodes = pts.map((_, i) => i);
+      while (nodes.length > 1) { const [a, b, ...rest] = nodes; merges.push([a, b]); heights.push(merges.length); nodes = [...rest, n + merges.length - 1]; }
+      const kids = {}; merges.forEach((m, t) => { kids[n + t] = m; });
+      const order = [], stack = [2 * n - 2]; while (stack.length) { const x = stack.pop(); if (x < n) order.push(x); else stack.push(kids[x][1], kids[x][0]); }
+      const t = caTree(pts, { k: 1, heights, merges, order, clusters: pts.map(() => 1) });
+      const sizes = t.pts.map(p => +p.label.match(/\((\d+)\)$/)[1]);
+      return [t.n, t.merges.length, t.h.length, new Set(t.order).size, sizes.reduce((a, b) => a + b), Math.max(...t.merges.flat()), t.h.at(-1)];
+    }""")
+    assert n == [60, 59, 59, 60, 1500, 117, 1499]
+
+
 # last: serve() replaces the module that the server of `site` runs
 def test_the_corpora_page_is_filled_when_its_script_comes_last(browser, tmp_path):  # noqa: F811
     """The list of corpora is answered before manage.js is there: the first-run page stayed empty."""

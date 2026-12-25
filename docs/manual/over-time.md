@@ -31,7 +31,7 @@ see [Time periods](metadata.md#time-periods). Without one, the page says so.
 |---|---|
 | **Time** | a date or number attribute (the schema's default time attribute first) |
 | **by** | for full dates: *year*, *quarter* or *month*. Months and quarters need dates with a month |
-| **grouped in** | periods of several years (or units): 1, 2, 5, 10… Periods start at multiples of the size (1850–1859 for 10 years), or at the *bin origin* set in the metadata settings |
+| **grouped in** | periods of several years (or units): 1, 2, 5, 10… For a number attribute with decimals (a score from 0 to 1), sizes below 1 are offered too, down to 0.001. Periods start at multiples of the size (1850–1859 for 10 years), or at the *bin origin* set in the metadata settings |
 | **Bands** | colours the chart background by the most frequent value of an attribute in each period, or by the ticked subcorpus (*chosen subcorpora…*) that holds most of the period's documents; in the table, an asterisk marks periods where documents have several values (or fall in several subcorpora) |
 | **Units** | the unit of observation of the confidence intervals and of Spearman's ρ: *automatic*, *documents*, or a level of the hierarchy ([Nested documents](metadata.md#nested-documents-and-the-unit-of-observation)) |
 | **Smoothing** | the share of the periods used for each local fit of the trend: light (0.3), medium (0.5, default), strong (0.75) |

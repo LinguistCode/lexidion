@@ -52,6 +52,9 @@ function renderComp() {
     if (res.test.p_sim !== null && res.test.p_sim !== undefined) card("Monte Carlo p", fmtP(res.test.p_sim));
     card("Cramér's V", fmtNum(res.test.cramers_v, 3));
     if (res.test.small_expected) card("Warning", `${res.test.small_expected} of ${res.test.cells} cells expect < 5: use the Monte Carlo p`, "", true);
+  }
+  if (G.length) {
+    if (res.overlap_docs) card("Warning", overlapWarn(res.overlap_docs), "The χ² test needs each use of the lemma in one group only", true);
     if (res.ungrouped) card("Outside the subcorpora", `${fmtInt(res.ungrouped)} uses`, "Uses of the lemma in documents that are in none of the chosen subcorpora: counted in the frequencies, left out of the test and the group columns");
   }
   const t = $("#pt-table");

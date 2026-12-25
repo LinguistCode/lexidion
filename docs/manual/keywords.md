@@ -189,8 +189,8 @@ was `A13.3` Degree: Boosters, because the relative pronoun *that* was tagged `A1
 
 - **Rest of the corpus**: the documents of the corpus outside the focus. The focus must be a
   subcorpus.
-- **Another subcorpus** of the same corpus. Focus and reference may overlap if the subcorpora do:
-  the test assumes they do not, so use disjoint subcorpora.
+- **Another subcorpus** of the same corpus. Documents that are in both count in the focus only
+  ([Overlapping subcorpora](#overlapping-subcorpora)).
 - **Another corpus**: items are matched by their string (*freedom* = *freedom*); its size is all its
   tokens in the **Count** unit, including items that do not occur in the focus. Both corpora should
   be annotated in the same way (same tokeniser and lemmatiser): see
@@ -202,13 +202,36 @@ was `A13.3` Degree: Boosters, because the relative pronoun *that* was tagged `A1
   (`1,234`) are accepted. The message after the upload gives the number of items read and of lines
   skipped. A line `#total,1000000` (or
   `#size`, or `total:`) declares the size of the reference corpus; otherwise the size is the sum of
-  the frequencies in the list. Items are lowercased before matching.
+  the frequencies in the list. Items are
+  matched as they are written; for *word forms (lowercased)* they are lowercased first, and the
+  frequencies of the forms that become the same (*Fear*, *fear*) are added.
 
 > [!WARNING]
 > With an imported list, the size $d$ must be counted in the same way as $c$: if the list counts
 > punctuation and numbers but **Count** excludes them, every word looks less frequent in the
-> reference. Declare the total that corresponds to the **Count** setting, and since items are
-> lowercased, use the list with *word forms (lowercased)*.
+> reference. Declare the total that corresponds to the **Count** setting. The items of the list must
+> also be of the same kind as **Items**: with a list of lowercased forms, choose *word forms
+> (lowercased)*. If you choose lemmas or case-sensitive forms, *America* is absent from such a list
+> and looks like a keyword; a message says so when the list has no capital letter at all.
+
+### Overlapping subcorpora
+
+G² compares two independent samples ([Dunning 1993](references.md#dunning1993)). When documents belong to
+both the focus and the reference, their tokens are on both sides, and the difference between the
+two relative frequencies varies less than the test supposes. With $m$ shared tokens, and $p$ the relative
+frequency of the item under the null hypothesis, its variance is
+
+$$p(1-p)\left(\frac{1}{c} + \frac{1}{d} - \frac{2m}{cd}\right) \quad\text{instead of}\quad p(1-p)\left(\frac{1}{c} + \frac{1}{d}\right)$$
+
+so that G² is too small and keywords are missed. For example, a focus of 20,000 tokens inside a reference
+of 50,000 gives a true null hypothesis p ≤ .05 in 0.2% of simulated samples instead of 5% (20,000 samples,
+$p$ = .01).
+
+The app therefore counts the shared documents in the focus only, and the summary and the CSV say how many
+there are. The null hypothesis is unchanged: if the item has the same relative frequency in the focus and in the
+whole reference, it has it in the rest of the reference too. The whole corpus as reference thus gives the
+same result as *Rest of the corpus*. If every document of the reference is in the focus, nothing is left to
+compare and the app says so. Two *different* corpora built from the same texts are not detected.
 
 ## Limits and pitfalls
 

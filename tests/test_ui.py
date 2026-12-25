@@ -1890,11 +1890,11 @@ def test_subcorpora_as_groups(browser, tmp_path):
         heads = page.eval_on_selector_all("#pt-table thead th", "ts => ts.map(t => t.textContent)")
         assert "Speaker A" in heads and "Speaker B" in heads and "Speaker C" not in heads
         assert "Outside the subcorpora" in page.text_content("#pt-stats")
-        # overlapping subcorpora: refused, with the reason
+        # overlapping subcorpora: percentages without a test, with the reason
         page.click("#pt-by-subcs label:has-text('A or B')")
         page.click("#pt-run")
-        page.wait_for_function("() => !document.querySelector('#error').hidden && document.querySelector('#error').textContent.includes('share documents')")
-        errors.clear()           # the refusal is an HTTP 400 by design
+        page.wait_for_function("() => document.querySelector('#pt-stats').textContent.includes('no test is made between groups that share documents')")
+        assert "χ²" not in page.text_content("#pt-stats")
         # the choice survives leaving and coming back
         page.goto(url + "/#thes")
         page.goto(url + "/#pat")

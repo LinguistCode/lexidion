@@ -54,7 +54,7 @@ documents left out is shown.
 
 ## 3. Time periods
 
-A period is a bin of `b` years (dates) or `b` units (numbers). Bins start at
+A period is a bin of `b` years (dates) or `b` units (numbers; `b` may be below 1, e.g. 0.1). Bins start at
 `origin + k·b`, with `origin = 0` by default, so that 10-year bins are 1850–1859, 1860–1869…
 The `bin_origin` of an attribute in `schema.json` moves them: the presidential demo corpus
 sets 2001, so that 4-year bins are 2001–2004, 2005–2008 (terms of office), as before this

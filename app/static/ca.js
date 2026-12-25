@@ -32,7 +32,7 @@ function caParts() {
   if (v === "__subc") return (S.info?.subcorpora || []).filter(sc => $$("#cor-subcs input:checked").some(i => i.value === sc.id)).map(sc => sc.name);
   if (v === "__doc" || !v) return [];
   const a = attrOf(v.replace(/^attr:/, ""));
-  return (a?.values || []).map(String);
+  return [...(a?.values || []).map(String), ...(a?.n_missing ? ["(none)"] : [])];
 }
 function caSyncParts() {
   $("#cor-subcs").hidden = $("#cor-by").value !== "__subc";
@@ -108,11 +108,12 @@ function renderCa() {
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   card("Total inertia", `φ² = ${fmtNum(res.total_inertia, 4)}`, "Sum of the eigenvalues = χ² / n: how far the profiles are, on average, from the average profile");
-  card("χ² of the table", `${fmtNum(res.chi2, 1)} (n = ${fmtInt(res.n)})`, "Descriptive only: tokens are not independent observations, so no p-value is given (Kilgarriff 2005)");
+  if (res.chi2 !== null) card("χ² of the table", `${fmtNum(res.chi2, 1)} (n = ${fmtInt(res.n)})`, "Descriptive only: tokens are not independent observations, so no p-value is given (Kilgarriff 2005)");
   card("Rows", `${fmtInt(res.I)} of ${fmtInt(res.candidates)} ${what} with f ≥ ${res.min_freq}`, "The most frequent items that pass the filters are the active rows");
   if (cl) card(`Clusters of the ${cl.of === "cols" ? "columns" : "rows"}`, `${cl.k}${cl.k === cl.suggested ? " (suggested)" : ` (suggested: ${cl.suggested})`} · ${fmtNum(cl.between_pct, 1)}% of the inertia between clusters`,
     `Ward on ${cl.axes === res.K ? "all the axes (χ² distances)" : `the first ${cl.axes} axes`}`);
-  if (res.overlap) card("Warning", "Some documents are in several columns: their tokens are counted more than once, and the columns are not a partition of the corpus", "", true);
+  if (res.overlap) card("Warning", `Active columns share documents: ${res.overlap_pairs.slice(0, 3).map(p => p.join(" and ")).join("; ")}${res.overlap_pairs.length > 3 ? "…" : ""}. Those documents count in each and pull the columns together, and the table has no χ². To place a column without letting it shape the axes, make it supplementary.`,
+    "The table juxtaposes several partitions (Greenacre 2017: ch. 17, stacked tables) instead of being one", true);
   if (res.empty_parts.length) card("Left out", `Columns without any of the rows: ${res.empty_parts.join(", ")}`, "", true);
   if (res.absent_sup.length) card("Not found", `Supplementary columns without documents here: ${res.absent_sup.join(", ")}`, "", true);
   if (res.unknown_items.length) card("Not found", `Supplementary rows not in the corpus: ${res.unknown_items.join(", ")}`, "", true);
@@ -275,12 +276,31 @@ function caMap() {
   $("#cor-map-note").replaceChildren(...notes);
 }
 
+// The tree to draw. Above 1,000 points only its top is: the groups left by the first merges become
+// the leaves, so that the drawing stays readable (and the page light).
+function caTree(pts, cl) {
+  const n = pts.length, keep = Math.max(60, cl.k);
+  if (n <= 1000) return { pts, n, h: cl.heights, order: cl.order, merges: cl.merges, clusters: cl.clusters, cutAt: n - cl.k };
+  const first = n - keep, members = pts.map((_, i) => [i]);
+  cl.merges.slice(0, first).forEach(([a, b], t) => { members[n + t] = members[a].concat(members[b]); members[a] = members[b] = null; });
+  const id = {}, groups = [];
+  members.forEach((m, node) => { if (m) { id[node] = groups.length; groups.push(m); } });
+  for (let t = first; t < n - 1; t++) id[n + t] = keep + t - first;
+  const groupOf = {};
+  groups.forEach((m, g) => m.forEach(i => { groupOf[i] = g; }));
+  const leaves = groups.map(m => {
+    const names = [...m].sort((a, b) => pts[b].f - pts[a].f).map(i => pts[i].label);
+    const short = names.slice(0, 3).join(", ");
+    return { label: `${short.length > 26 ? short.slice(0, 25) + "…" : short} (${fmtInt(m.length)})`, title: names.slice(0, 40).join(", ") + (m.length > 40 ? "…" : "") };
+  });
+  return { pts: leaves, n: keep, h: cl.heights.slice(first), order: [...new Set(cl.order.map(i => groupOf[i]))],
+    merges: cl.merges.slice(first).map(p => p.map(x => id[x])), clusters: groups.map(m => cl.clusters[m[0]]), cutAt: keep - cl.k };
+}
 function caDendro() {
   const res = CA.res, cl = res.clustering;
   $("#cor-dendro-card").hidden = !cl;
   if (!cl) return;
-  const pts = cl.of === "cols" ? res.cols : res.rows;
-  const n = pts.length, h = cl.heights, order = cl.order;
+  const { pts, n, h, order, merges, clusters, cutAt } = caTree(cl.of === "cols" ? res.cols : res.rows, cl);
   const rowH = n > 60 ? 13 : 18;
   const labW = Math.min(260, 24 + 7 * Math.max(...pts.map(p => p.label.length)));
   const W = 900, T = 10, B = 40, H = T + n * rowH + B, L = labW, R = 24;
@@ -292,11 +312,11 @@ function caDendro() {
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Dendrogram of Ward's hierarchical clustering");
   const pos = {}, clusterOfNode = {};
-  order.forEach((leaf, i) => { pos[leaf] = T + i * rowH + rowH / 2; clusterOfNode[leaf] = cl.clusters[leaf]; });
-  const cut = n - cl.k;   // merges before this index are inside clusters
+  order.forEach((leaf, i) => { pos[leaf] = T + i * rowH + rowH / 2; clusterOfNode[leaf] = clusters[leaf]; });
+  const cut = cutAt;   // merges before this index are inside clusters
   const xs = {};
   for (let i = 0; i < n; i++) xs[i] = X(0);
-  cl.merges.forEach(([a, b], t) => {
+  merges.forEach(([a, b], t) => {
     const id = n + t, xm = X(h[t]);
     const same = t < cut && clusterOfNode[a] === clusterOfNode[b];
     const color = same ? caCat(clusterOfNode[a]) : "var(--outline)";
@@ -309,8 +329,8 @@ function caDendro() {
     svgEl(svg, "line", { x1: xc, x2: xc, y1: T, y2: T + n * rowH, stroke: "var(--error)", "stroke-dasharray": "5 4" });
   }
   order.forEach(leaf => {
-    const t = svgEl(svg, "text", { x: L - 8, y: pos[leaf] + 4, "text-anchor": "end", class: "pt", style: `fill:${caCat(cl.clusters[leaf])}` }, pts[leaf].label);
-    svgEl(t, "title", {}, `${pts[leaf].label}: cluster ${cl.clusters[leaf]}`);
+    const t = svgEl(svg, "text", { x: L - 8, y: pos[leaf] + 4, "text-anchor": "end", class: "pt", style: `fill:${caCat(clusters[leaf])}` }, pts[leaf].label);
+    svgEl(t, "title", {}, `${pts[leaf].title || pts[leaf].label}: cluster ${clusters[leaf]}`);
   });
   const step = Math.pow(10, Math.floor(Math.log10(hmax / 4)));
   const tick = [1, 2, 2.5, 5, 10].map(m => m * step).find(t => hmax / t <= 6) || step * 10;
@@ -322,6 +342,7 @@ function caDendro() {
   const sizes = Array.from({ length: cl.k }, (_, c) => cl.clusters.filter(x => x === c + 1).length);
   $("#cor-dendro-title").textContent = `Hierarchical clustering of the ${cl.of === "cols" ? "columns" : "rows"} (Ward)`;
   $("#cor-dendro-note").replaceChildren(
+    n < cl.clusters.length ? `Top of the tree only: its last ${fmtInt(n - 1)} merges. Each leaf is a group of points, named by its most frequent ones, with their number; the tables and the CSV give the cluster of every point. ` : "",
     `Ward's method (Ward 1963) on ${cl.axes === res.K ? "all the factor axes, i.e. on the χ² distances between profiles," : `the first ${cl.axes} factor axes`} with the points weighted by their masses. `,
     `A merge's height is the increase in within-cluster inertia it causes; the heights sum to the inertia of the points (${fmtNum(cl.inertia, 4)}). `,
     `Cut into ${cl.k} clusters (sizes ${sizes.join(", ")}), ${fmtNum(cl.between_pct, 1)}% of that inertia lies between the clusters. `,
@@ -341,7 +362,7 @@ function caCsv() {
     ...ax.map((_, i) => p.ctr ? p.ctr[i] : ""), ...ax.map((_, i) => p.cos2 ? p.cos2[i] : ""), c ?? ""]);
   const out = [
     `# correspondence analysis (app/ca.py): rows = ${CA_ATTRS[res.attr] || res.attr}, counted on ${unitLabel(res.unit)}; columns = ${b.by_doc ? "documents" : b.group_attr ? `values of ${b.group_attr}` : "subcorpora"}; subcorpus = ${res._ask.subName}`,
-    `# active rows: ${res.I} most frequent of ${res.candidates} items with f >= ${res.min_freq}${res.item_regex ? ` matching ${res.item_regex}` : ""}; n = ${res.n}; total inertia = ${res.total_inertia}; chi2 = ${res.chi2}`,
+    `# active rows: ${res.I} most frequent of ${res.candidates} items with f >= ${res.min_freq}${res.item_regex ? ` matching ${res.item_regex}` : ""}; n = ${res.n}; total inertia = ${res.total_inertia}; chi2 = ${res.chi2 ?? "none (columns share documents)"}`,
     cl ? `# Ward clustering of the ${cl.of === "cols" ? "columns" : "rows"} on ${cl.axes} axes; k = ${cl.k} (suggested ${cl.suggested})` : "# no clustering",
     "# eigenvalues", line(["axis", "eigenvalue", "pct", "cum_pct"]), ...res.eig.map(e => line([e.axis, e.eigenvalue, e.pct, e.cum])), "",
     "# columns", line(head), ...res.cols.map((p, i) => pt(p, false, cl && cl.of === "cols" ? cl.clusters[i] : null)), ...res.cols_sup.map(p => pt(p, true)), "",

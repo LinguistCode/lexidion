@@ -213,10 +213,13 @@ class Corpus:
             values = distinct if len(distinct) <= schema_mod.MAX_CATEGORY_VALUES else None
             groupable = (values is not None and len(distinct) >= 1 and typ != "text"
                          and not (typ == "date" and precision in ("month", "day")))
+            nums = [x for x in map(_num, present) if x is not None] if typ == "number" else []
             out.append({"name": k, "label": spec.get("label") or k, "type": typ, "numeric": numeric,
                         "n_values": len(distinct), "values": values, "groupable": groupable,
                         "precision": precision, "n_missing": self.n_docs - len(present),
                         "n_invalid": len(present) - n_valid,
+                        **({"range": [min(nums), max(nums)],
+                            "decimals": not all(float(x).is_integer() for x in nums)} if nums else {}),
                         **({"bin_origin": spec["bin_origin"]} if "bin_origin" in spec else {})})
         return out
 
@@ -414,16 +417,17 @@ class Corpus:
         if group_attr or group_subcorpora:
             dm = self.doc_mask(sid)
             grp = self._doc_groups(dm, group_attr, group_subcorpora, max_groups=40)
-            self._require_disjoint(grp, "a chi-squared test needs each use of the lemma in one group only")
-            gi = np.full(self.n_docs, -1)
-            for k, (_, m) in enumerate(grp):
-                gi[m] = k
-            g = gi[self.doc_id[s]]
+            overlap = self._overlap(grp)[0]
+            G = np.array([m for _, m in grp])[:, self.doc_id[s]]        # groups × uses
             keep_lab = [r["pattern"] for r in rows]
             li = {l: k for k, l in enumerate(keep_lab)}
             x = np.array([li.get(l, -1) for l in labels])
-            ok = (g >= 0) & (x >= 0)
-            ct = stats.crosstab(g[ok], x[ok], len(grp), len(keep_lab), n_sim=n_sim if ok.sum() <= 20000 else 0)
+            if overlap:   # a use counts in several groups: percentages, but no test (it needs independent groups)
+                ct = {"table": [np.bincount(x[g & (x >= 0)], minlength=len(keep_lab)) for g in G]}
+            else:
+                ok = G.any(axis=0) & (x >= 0)
+                ct = stats.crosstab(G.argmax(axis=0)[ok], x[ok], len(grp), len(keep_lab),
+                                    n_sim=n_sim if ok.sum() <= 20000 else 0)
             tbl = np.array(ct["table"], float)
             gsize = [int(self.doc_len[m].sum()) for _, m in grp]
             for k, r in enumerate(rows):
@@ -432,9 +436,10 @@ class Corpus:
                                 "res": (ct.get("adj_residuals") or [[None] * len(rows)] * len(grp))[gk][k]} for gk in range(len(grp))]
             out["groups"] = [{"label": l, "n": int(tbl[k].sum()), "size": gsize[k]} for k, (l, _) in enumerate(grp)]
             out["test"] = {k: ct.get(k) for k in ("chi2", "df", "p", "p_sim", "cramers_v", "small_expected", "cells", "n")}
+            out["overlap_docs"] = overlap
             out["group_attr"] = None if group_subcorpora else group_attr
             out["grouped_by"] = "subcorpora" if group_subcorpora else self.attr_meta(group_attr)["label"]
-            out["ungrouped"] = int(len(labels) - (g >= 0).sum())     # uses outside every chosen subcorpus
+            out["ungrouped"] = int((~G.any(axis=0)).sum())     # uses outside every chosen subcorpus
         return out
 
     SHELL_PATTERNS = [
@@ -1671,6 +1676,7 @@ class Corpus:
                      limit=200, flt=None, unit="tokens", expected="ske", min_stat=None):
         """expected: "ske" = Sketch Engine's definitions (f_AB = window positions, E = f_A f_B / N);
         "span" = span-based contingency table of Evert (2008) (see _span_table, stats.association_span).
+        f_B and N are counted in the documents that the query searches (query_doc_mask).
         sort: a key of stats.CPN_STATS; min_stat: optional cut-off, collocates whose value of the
         sort statistic is below it are left out. The result's "cpn" is the collocation parameters
         notation of Brezina, McEnery & Wattam (2015) for these settings."""
@@ -1682,13 +1688,16 @@ class Corpus:
         col = self._cols[attr]
         V = len(self._lex[attr])
         f_a = len(s)
-        n = int(self.udoc(unit)[self.doc_mask(sid)].sum())
+        # the sample is what the query searches: with `within <doc …>`, no hit can lie elsewhere
+        dm = self.query_doc_mask(cql, sid, default_attr)
+        restricted = not np.array_equal(dm, self.doc_mask(sid))
+        n = int(self.udoc(unit)[dm].sum())
         flts = [_ATTR_UNITS.get(attr, attr)]
         if within_s:
             flts.append("within sentences")
         if exclude_punct:
             flts.append("punctuation excluded")
-        head = {"attr": attr, "sort": sort, "min_stat": min_stat, "expected": expected,
+        head = {"docs_searched": int(dm.sum()) if restricted else None, "attr": attr, "sort": sort, "min_stat": min_stat, "expected": expected,
                 "cpn": stats.cpn(sort, expected, min_stat, left, right, min_fb, max(1, min_fab), flts)}
         if f_a == 0:
             return {"f_a": 0, "n": n, "rows": [], "candidates": 0, **head}
@@ -1711,11 +1720,11 @@ class Corpus:
                 else:
                     rcount += cnt
         f_ab = lcount + rcount
-        f_b = self._freqs(sid, attr, "tokens")
+        f_b = np.bincount(col[dm[self.doc_id]], minlength=V) if restricted else self._freqs(sid, attr, "tokens")
         extra = {}
         if expected == "span":
             f_ab, r1, c1, n_s = self._span_table(s, e, attr, left, right, within_s, exclude_punct,
-                                                 self._unit_tokens(self.doc_mask(sid), unit))
+                                                 self._unit_tokens(dm, unit))
             extra.update(span_tokens=r1, sample=n_s)
         cand = np.flatnonzero((f_ab >= max(1, min_fab)) & (f_b >= min_fb))
         if expected == "span":
@@ -1742,8 +1751,11 @@ class Corpus:
         return sorted(p.name for p in self.ref_dir.iterdir()
                       if p.suffix.lower() in (".csv", ".tsv", ".txt") and p.is_file())
 
-    def _reference_vector(self, name, attr, lowercase):
-        key = (name, attr, lowercase)
+    def _reference_vector(self, name, attr):
+        """Frequencies of the `attr` items in an imported list, and the size of the list's corpus. Items are
+        matched as they are written, and lower-cased only against the lower-cased forms (lc)."""
+        lowercase = attr == "lc"
+        key = (name, attr)
         hit = self._ref_cache.get(key)
         if hit is not None:
             return hit
@@ -1762,6 +1774,17 @@ class Corpus:
         res = (vec, ref["total"] or total)
         self._ref_cache.put(key, res)
         return res
+
+    def _list_note(self, name, attr):
+        """Warning when a list without any capital is matched with items that have some (word, lemma):
+        *American* is then absent from the reference, whatever its real frequency."""
+        if attr not in ("word", "lemma"):
+            return None
+        items = reflist.parse((self.ref_dir / Path(name).name).read_bytes())["items"]
+        if any(x != x.lower() for x, _ in items) or not any(x != x.lower() for x in self._lex[attr]):
+            return None
+        return ("The list has no capital letter, but the items compared do (American, I): those look absent from the "
+                "reference. Use word forms (lowercased), or a list that keeps capitals.")
 
     def _docfreqs(self, sid, attr, unit="tokens"):
         """Number of documents of the selection in which each item occurs, and the number of documents."""
@@ -1834,10 +1857,34 @@ class Corpus:
             order = j[np.argsort(-key, kind="stable")]
         return order[:limit], j, n_tests, alpha
 
+    def _shared_docs(self, focus, ref_type, ref_id, ref_corpus):
+        """Documents of a chosen reference that are also in the focus (mask), or None. The tests compare two
+        independent samples, so such a document is counted in the focus only: the null hypothesis (one
+        frequency in both) is the same, whereas tokens counted on both sides would make G² too small."""
+        if ref_type != "subcorpus" and not (ref_type == "corpus" and ref_corpus is self):
+            return None
+        fm, rm = self.doc_mask(focus), self.doc_mask(ref_id)
+        shared = fm & rm
+        if not shared.any() or (ref_id or "all") == (focus or "all"):
+            return None
+        if not (rm & ~fm).any():
+            raise ValueError(f"Every document of the reference ({self.subcorpus_name(ref_id)}) is also in the focus "
+                             f"({self.subcorpus_name(focus)}), so nothing is left to compare it with. Swap the two, or "
+                             "choose another reference.")
+        return shared
+
+    def _freqs_docs(self, mask, attr, unit):
+        """(frequency, number of documents) of each item in the documents of the mask."""
+        m = self._unit_tokens(mask, unit)
+        V = len(self._lex[attr])
+        ids = self._cols[attr][m].astype(np.int64)
+        docs = np.unique(self.doc_id[m].astype(np.int64) * V + ids) % V
+        return np.bincount(ids, minlength=V), np.bincount(docs, minlength=V)
+
     def keywords(self, focus=None, ref_type="rest", ref_id=None, ref_list=None, attr="lc",
                  unit="nopunctnum", min_freq=5, item_regex="", sm_n=1.0,
                  sort="ll", direction="positive", p_max=0.05, bonferroni=True, limit=500,
-                 ref_lowercase=True, ref_corpus: "Corpus | None" = None, basis="tokens", n=1, skip=0,
+                 ref_corpus: "Corpus | None" = None, basis="tokens", n=1, skip=0,
                  within_s=True):
         """Keywords (n = 1) or key n-grams / skip-grams (n >= 2, see _keywords_ngrams)."""
         if unit not in self.unit_masks:
@@ -1876,14 +1923,19 @@ class Corpus:
         elif ref_type == "list":
             if not ref_list:
                 raise ValueError("Choose a reference list")
-            b, d = self._reference_vector(ref_list, attr, ref_lowercase)
+            b, d = self._reference_vector(ref_list, attr)
             ref_name = ref_list
         else:
             raise ValueError(f"Unknown reference type {ref_type}")
+        shared = self._shared_docs(focus, ref_type, ref_id, ref_corpus)
+        if shared is not None:
+            b = b - self._freqs_docs(shared, attr, unit)[0]
+            d = int(b.sum())
         c = int(a.sum())
         if c == 0 or d == 0:
             raise ValueError("Focus or reference corpus is empty")
         lex = self._lex[attr]
+        note = self._list_note(ref_list, attr) if ref_type == "list" else None
         cand = (a >= min_freq) | (b >= min_freq)
         if item_regex:
             try:
@@ -1914,7 +1966,8 @@ class Corpus:
             focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
         return {"focus_name": focus_name, "ref_name": ref_name, "focus_size": c,
                 "ref_size": int(d), "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)),
-                "attr": attr, "rows": rows}
+                "attr": attr, "rows": rows, "shared_docs": 0 if shared is None else int(shared.sum()),
+                **({"ref_note": note} if note else {})}
 
     def _keywords_ngrams(self, focus, ref_type, ref_id, attr, unit, n, skip, within_s, min_freq, item_regex, sm_n,
                          sort, direction, p_max, bonferroni, limit, ref_corpus, basis):
@@ -1938,6 +1991,7 @@ class Corpus:
             return k & u if u is not None else k
 
         fm = self.doc_mask(focus)
+        shared = self._shared_docs(focus, ref_type, ref_id, ref_corpus)
         if ref_type in ("rest", "subcorpus"):
             if ref_type == "rest":
                 if (focus or "all") == "all":
@@ -1950,6 +2004,8 @@ class Corpus:
                     raise ValueError("Focus and reference are the same subcorpus")
                 rm = self.doc_mask(ref_id)
                 ref_name = self.subcorpus_name(ref_id)
+            if shared is not None:
+                rm = rm & ~shared
             (res,), dicts, T = ngrams.count([(self, self._cols[attr], keep_of(self, fm | rm))], n, skip, within_s, V)
             g, doc, st = res
             inf, inr = fm[doc], rm[doc]
@@ -1965,6 +2021,8 @@ class Corpus:
             mp = np.fromiter((idx.get(x, len(lex)) for x in ref_corpus.lexicon(attr)), np.int64,
                              len(ref_corpus.lexicon(attr)))
             rm = ref_corpus.doc_mask(ref_id)
+            if shared is not None:
+                rm = rm & ~shared
             (fa, fb), dicts, T = ngrams.count([(self, self._cols[attr], keep_of(self, fm)),
                                                (ref_corpus, mp[ref_corpus.attr(attr)], keep_of(ref_corpus, rm))],
                                               n, skip, within_s, V)
@@ -2024,7 +2082,7 @@ class Corpus:
             focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
         out = {"focus_name": focus_name, "ref_name": ref_name, "focus_size": c, "ref_size": d,
                "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)), "attr": attr, "rows": rows,
-               "n": n, "skip": skip, "within_s": within_s}
+               "n": n, "skip": skip, "within_s": within_s, "shared_docs": 0 if shared is None else int(shared.sum())}
         if basis == "texts":
             out["basis"] = "texts"
         return out
@@ -2059,6 +2117,10 @@ class Corpus:
                 ("" if (ref_id or "all") == "all" else f" / {ref_corpus.subcorpus_name(ref_id)}")
         else:
             raise ValueError("Keywords based on texts need a reference made of documents (not a frequency list)")
+        shared = self._shared_docs(focus, ref_type, ref_id, ref_corpus)
+        if shared is not None:
+            sf, sdf = self._freqs_docs(shared, attr, unit)
+            fb, b, d = fb - sf, b - sdf, d - int(shared.sum())
         if c == 0 or d == 0:
             raise ValueError("Focus or reference has no documents")
         lex = self._lex[attr]
@@ -2082,7 +2144,7 @@ class Corpus:
             focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
         return {"focus_name": focus_name, "ref_name": ref_name, "focus_size": int(c), "ref_size": int(d),
                 "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)), "attr": attr, "rows": rows,
-                "basis": "texts"}
+                "basis": "texts", "shared_docs": 0 if shared is None else int(shared.sum())}
 
     # ------------------------------------------------------------------ group comparisons
     # ------------------------------------------------------------------ units of observation
@@ -2168,6 +2230,8 @@ class Corpus:
         n = int(inv.max()) + 1 if len(inv) else 0
         return tuple(np.bincount(inv, weights=np.asarray(c, float), minlength=n) for c in cols)
 
+    MAX_PAIR_GROUPS = 12     # groups compared two by two: 66 pairs
+
     def compare(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", group_attr=None,
                 group_subcorpora=None, min_size=0, n_boot=2000, seed=12345, cluster="auto"):
         """Compare the frequency of a query between groups of documents, at corpus level
@@ -2194,7 +2258,7 @@ class Corpus:
             vals = [str(v) for v in (meta["values"] or [])]
             present = sorted({str(self.docs[i].get(attr, "")) for i in np.flatnonzero(usable)},
                              key=lambda v: (vals.index(v) if v in vals else 10**9, v))
-            if len(present) > 12:
+            if len(present) > self.MAX_PAIR_GROUPS:
                 raise ValueError(f"{attr} has {len(present)} values in this selection: too many groups to compare "
                                  "pairwise. Use subcorpora (e.g. year ranges) instead.")
             col = np.array([str(d.get(attr, "")) for d in self.docs])
@@ -2227,7 +2291,10 @@ class Corpus:
         units["min_units"] = int(min(g["units"] for g in G if g["docs"]))
         units["few_units"] = bool(n_boot) and units["min_units"] < 20
 
-        kw = stats.kruskal([g["rel"] for g in G if g["docs"]]) if len(G) > 2 else None
+        # no test between groups that share documents: the samples would not be independent. Their
+        # frequencies and effect sizes describe them all the same.
+        clash = self._overlap_pairs([(l, m) for (l, _), m in zip(groups, masks)])
+        kw = stats.kruskal([g["rel"] for g in G if g["docs"]]) if len(G) > 2 and not clash else None
         prng = np.random.default_rng([seed, 1])      # permutations: own stream, bootstrap unchanged
         pairs = []
         for i in range(len(G)):
@@ -2242,14 +2309,17 @@ class Corpus:
                        "mean_a": A["desc"]["mean"], "mean_b": B["desc"]["mean"],
                        "median_a": A["desc"]["median"], "median_b": B["desc"]["median"],
                        **stats.text_level_pair(A["rel"], B["rel"])}
-                if A["boot"] is not None and B["boot"] is not None:
+                row["shared_docs"] = clash.get((i, j), 0)
+                if row["shared_docs"]:
+                    row.update({k: None for k in ("ll", "ll_p", "lr_lo", "lr_hi", "mw_u", "mw_p", "welch_t", "welch_p")})
+                elif A["boot"] is not None and B["boot"] is not None:
                     if min(A["units"], B["units"]) > 1:
                         row.update(stats.bootstrap_pair(A["boot"], B["boot"]))
                     else:         # resampling a single unit always gives it back: no variation to test
                         row.update(boot_p=None, boot_lr_lo=None, boot_lr_hi=None)
                     row.update(stats.permutation_pair(A["hu"], A["zu"], B["hu"], B["zu"], n_boot, prng))
                 pairs.append(row)
-        m = max(1, len(pairs))
+        m = max(1, sum(not r["shared_docs"] for r in pairs))      # the pairs tested
         for r in pairs:
             for key in ("ll_p", "mw_p", "welch_p", "boot_p", "perm_p"):
                 if r.get(key) is not None:
@@ -2360,10 +2430,11 @@ class Corpus:
         if grouped:
             G = [summarise(l, m) for l, m in dg]
             groups = G
+            clash = {(dg[i][0], dg[j][0]) for i, j in self._overlap_pairs(dg)}
             for metric in ("mattr", "uber"):
                 vals = [(g["label"], g["_" + metric]) for g in G if len(g["_" + metric])]
-                tests[metric] = {"kruskal": stats.kruskal([v for _, v in vals]) if len(vals) > 2 else None,
-                                 "pairs": stats.pairwise_mw(vals) if len(vals) <= 8 else []}
+                tests[metric] = {"kruskal": stats.kruskal([v for _, v in vals]) if len(vals) > 2 and not clash else None,
+                                 "pairs": stats.pairwise_mw(vals, clash) if len(vals) <= self.MAX_PAIR_GROUPS else []}
             meta = self.attr_meta(group_attr) if group_attr else None
             if meta and meta["type"] in ("date", "number"):
                 idx = np.flatnonzero(usable & long)
@@ -2418,9 +2489,14 @@ class Corpus:
             raise ValueError(f"Unknown attribute {attr}")
         if a["type"] not in ("date", "number"):
             raise ValueError(f"{a['label']} is not a date or a number: it cannot be used as time")
-        b = max(1, int(bin_size))
+        b = float(bin_size)
+        if not (np.isfinite(b) and b > 0):
+            raise ValueError("The size of the periods must be a positive number")
+        if a["type"] == "date":
+            b = max(1, int(b))
         origin = float(a.get("bin_origin", 0))
-        start = lambda v: origin + np.floor((v - origin) / b) * b
+        # a decimal size is not exact in binary (0.3 / 0.1 = 2.9999…): a value within 1e-9 bin of a limit is on it
+        start = lambda v: origin + np.floor((v - origin) / b + 1e-9) * b
         res = [None] * self.n_docs
         if a["type"] == "date":
             if granularity not in ("year", "quarter", "month"):
@@ -2447,17 +2523,17 @@ class Corpus:
         present = [v for v in vals if v is not None]
         if not present:
             raise ValueError(f"{a['label']} has no numeric values")
-        integers = all(float(v).is_integer() for v in present) and float(origin).is_integer()
+        integers = all(float(v).is_integer() for v in present) and origin.is_integer() and b.is_integer()
         for i, v in enumerate(vals):
             if v is None:
                 continue
-            k = float(start(v))
+            k = float(f"{start(v):.12g}")         # 0.30000000000000004 -> 0.3
             if b == 1 and integers:
-                lab = f"{k:g}"
+                lab = f"{k:.12g}"
             elif integers:
-                lab = f"{k:g}–{k + b - 1:g}"
+                lab = f"{k:.12g}–{k + b - 1:.12g}"
             else:
-                lab = f"[{k:g}, {k + b:g})"
+                lab = f"[{k:.12g}, {k + b:.12g})"
             res[i] = (k, lab, v)
         return res
 
@@ -2733,12 +2809,12 @@ class Corpus:
                     return n, (groups[i][0], groups[j][0])
         return n, None
 
-    def _require_disjoint(self, groups, why):
-        """Refuse groups (chosen subcorpora) that share documents where a test needs disjoint groups."""
-        n, pair = self._overlap(groups)
-        if n:
-            raise ValueError(f"The subcorpora {pair[0]} and {pair[1]} share documents ({n} documents are in more "
-                             f"than one of the chosen subcorpora): {why}. Choose subcorpora that do not overlap.")
+    @staticmethod
+    def _overlap_pairs(groups):
+        """{(i, j): number of shared documents} for the pairs of groups that share some."""
+        M = np.array([m for _, m in groups], dtype=np.int64)
+        S = M @ M.T
+        return {(i, j): int(S[i, j]) for i in range(len(M)) for j in range(i + 1, len(M)) if S[i, j]}
 
     def _doc_groups(self, base, group_attr=None, group_subcorpora=None, max_groups=8):
         groups = []
@@ -2898,8 +2974,8 @@ class Corpus:
         """Lexical table: occurrences of every `attr` item (rows, lexicon ids) in each part
         (columns), counting the tokens of `unit` only. Returns a dict with "matrix" (scipy.sparse
         CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs",
-        "doc_ids" (the document of each column when by_doc) and "overlap" (True when a document
-        belongs to several parts: then the columns are not a partition and some tokens are counted
+        "doc_ids" (the document of each column when by_doc), "masks" (documents of each part, when
+        some parts share documents, else None) and "overlap" (True when a document belongs to several parts: then the columns are not a partition and some tokens are counted
         more than once)."""
         from scipy import sparse
         if attr not in self.attrs:
@@ -2940,7 +3016,7 @@ class Corpus:
         doc_ids = np.flatnonzero(code_doc >= 0)[np.argsort(code_doc[code_doc >= 0], kind="stable")].tolist() \
             if by_doc else None
         return {"matrix": M, "labels": labels, "sizes": sizes, "docs": docs, "doc_ids": doc_ids,
-                "overlap": masks is not None, "attr": attr, "unit": unit}
+                "overlap": masks is not None, "masks": masks, "attr": attr, "unit": unit}
 
     def item_order(self, attr, f, ok, item_regex="", max_rows=0):
         """Ids of the items with ok[i] (and matching item_regex), most frequent first (ties in
@@ -3038,10 +3114,14 @@ class Corpus:
         rows_sup = sup_points(res["row_sup"], sup_items, lambda i: {}) if "row_sup" in res else []
         cols_sup = sup_points(res["col_sup"], [labels[j] for j in sup], lambda i: {
             "size": ct["sizes"][sup[i]], "docs": ct["docs"][sup[i]]}) if "col_sup" in res else []
+        # active columns that share documents: juxtaposed tables, not one contingency table (no χ²)
+        over = [(labels[a], labels[b]) for a, b in self._overlap_pairs([(l, m) for l, m in zip(labels, ct["masks"])])
+                if a in act and b in act] if ct["masks"] else []
         out = {
-            "attr": attr, "unit": unit, "n": int(res["n"]), "total_inertia": tot, "chi2": tot * res["n"],
+            "attr": attr, "unit": unit, "n": int(res["n"]), "total_inertia": tot,
+            "chi2": None if over else tot * res["n"],
             "I": len(cand), "J": len(act), "K": K, "candidates": int(n_cand), "min_freq": int(min_freq),
-            "max_rows": int(max_rows), "item_regex": item_regex, "overlap": ct["overlap"],
+            "max_rows": int(max_rows), "item_regex": item_regex, "overlap": bool(over), "overlap_pairs": over,
             "tokens_in_parts": int(sum(ct["sizes"][j] for j in act)), "empty_parts": empty_parts,
             "unknown_items": unknown_items, "absent_sup": absent_sup,
             "eig": [{"axis": a + 1, "eigenvalue": float(v), "pct": float(v / tot * 100),

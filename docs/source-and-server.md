@@ -235,7 +235,7 @@ A box plot shows the frequencies per unit. With fewer than 20 units in a group t
 
 **ARF** (average reduced frequency; Savický & Hlaváčová 2002) appears in Frequency (summary card, and per form in "word forms"/"lemmas" lists) and in Keywords (ARF in the focus corpus). The searched documents are treated as one continuous text of N tokens (in the chosen per-million unit); with f occurrences, v = N/f and ARF = (1/v) Σ min(dᵢ, v), where dᵢ is the distance to the previous occurrence (the first one wraps round from the end). ARF = f when the occurrences are evenly spread and approaches 1 when they all occur together; it is the frequency measure Sketch Engine shows as ARF. Since the documents are concatenated, the order of the documents matters (here: index order, i.e. folder and file name order).
 
-**Reference lists** (`data/reference/`, or *Upload…* in the Keywords tab): a CSV or TSV with the item in the first column and its frequency in a later column; header lines and lines without a number are ignored. Add a line `#total,<size>` to set the reference corpus size; otherwise the sum of the frequencies is used. Items are lowercased when matched against `lc` or `lemma` items.
+**Reference lists** (`data/reference/`, or *Upload…* in the Keywords tab): a CSV or TSV with the item in the first column and its frequency in a later column; header lines and lines without a number are ignored. Add a line `#total,<size>` to set the reference corpus size; otherwise the sum of the frequencies is used. Items are lowercased when matched against `lc` items, and matched as written otherwise.
 
 ## Note on comparability with Sketch Engine
 

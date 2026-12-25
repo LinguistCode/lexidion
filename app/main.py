@@ -337,7 +337,6 @@ class KwReq(BaseModel):
     ref_id: str | None = None    # subcorpus (of this corpus, or of ref_corpus)
     ref_corpus: str | None = None
     ref_list: str | None = None
-    ref_lowercase: bool = True
     attr: str = "lc"
     unit: str = "nopunctnum"     # which tokens are counted: tokens | words | nopunctnum | alpha
     min_freq: int = Field(5, ge=0)
@@ -429,7 +428,7 @@ class MatrixReq(BaseModel):
 class TimeReq(Q):
     time_attr: str | None = None
     granularity: str = "year"     # year | quarter | month (for a date attribute)
-    bin_size: int = Field(1, ge=1, le=100)
+    bin_size: float = Field(1, gt=0, le=100)
     band_attr: str | None = None
     band_subcorpora: list[str] | None = None
     frac: float = Field(0.5, gt=0.05, le=1)
@@ -1276,7 +1275,7 @@ class AnalysisReq(BaseModel):
     by: str | None = None            # attr:<name> | dim:<id> | time attribute
     coder2: str | None = None
     granularity: str = "year"
-    bin_size: int = Field(1, ge=1, le=100)
+    bin_size: float = Field(1, gt=0, le=100)
     n_sim: int = Field(10000, ge=0, le=100000)
 
 
