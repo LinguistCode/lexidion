@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Browser tests of the concordance and the coding page under real use: keys typed faster than the
 disk saves, filters while lines are being coded, switching projects, late answers of the server."""
+import json
+
 import pytest
 
 pytest.importorskip("playwright.sync_api")
@@ -41,9 +43,10 @@ def opened(server, browser):  # noqa: F811
 
 
 def _open(page, pid):
-    page.select_option("#cd-proj", pid)
-    page.wait_for_function("id => CD.proj?.id === id && document.querySelectorAll('#cd-lines .cat-pick').length > 0", arg=pid)
-    page.wait_for_load_state("networkidle")
+    """Open a project of the list and wait until it is shown (what was being opened before gives way)."""
+    page.wait_for_function("id => [...document.querySelector('#cd-proj').options].some(o => o.value === id)", arg=pid)
+    page.evaluate("id => { document.querySelector('#cd-proj').value = id; return openProject(id); }", pid)
+    page.wait_for_selector("#cd-lines .cat-pick")
 
 
 def _codes(server, pid, coder="A"):  # noqa: F811
@@ -120,6 +123,92 @@ def test_line_details_changed_while_a_reading_project_is_open(server, opened):  
     page.wait_for_function("id => RD.proj?.id === id", arg=rd)
     page.evaluate("detSave({ place: 'column' })")        # as from the concordance's View menu
     _api(server, f"/api/coding/{rd}", method="DELETE")
+    assert errors == []
+
+
+def test_shortcuts_after_using_the_toolbar_with_the_mouse(server, opened):  # noqa: F811
+    page, pid, errors = opened("Focus", dims=DIMS[:1])
+    page.click("#cd-auto")                                # off
+    page.click("#cd-auto")                                # on again
+    page.keyboard.press("1")
+    page.locator("#cd-order").dispatch_event("pointerdown")
+    page.focus("#cd-order")
+    page.select_option("#cd-order", "corpus")
+    page.keyboard.press("2")
+    page.evaluate("cdSaved()")
+    assert ["concern"] in _codes(server, pid).values()
+    # reached with the keyboard, a menu keeps the focus
+    page.focus("#cd-order")
+    page.select_option("#cd-order", "sample")
+    assert page.evaluate("document.activeElement.id") == "cd-order"
+    assert errors == []
+
+
+def test_import_asks_before_replacing_a_coder(server, opened, tmp_path):  # noqa: F811
+    page, pid, errors = opened("Clash", dims=DIMS[:1])
+    pr = _api(server, f"/api/coding/{pid}/project.json")
+    cats = [c["id"] for c in pr["dimensions"][0]["categories"]]
+    pr["codes"] = {"A": {"0": {pr["dimensions"][0]["id"]: cats[1]}}}
+    f = tmp_path / "copy.json"
+    f.write_text(json.dumps(pr), encoding="utf-8")
+    page.keyboard.press("1")
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.set_input_files("#cd-import", str(f))
+    page.wait_for_function("() => document.querySelector('#cd-import').value === ''")
+    assert "replaces the codes here" in asked[0] and _codes(server, pid) == {0: ["emotion"]}
+    page.once("dialog", lambda d: d.accept(d.default_value))
+    page.set_input_files("#cd-import", str(f))
+    page.wait_for_function("() => CD.proj?.codes['A (imported)']")
+    assert _codes(server, pid) == {0: ["emotion"]} and _codes(server, pid, "A (imported)") == {0: ["concern"]}
+    assert [x for x in errors if "409" not in x] == []
+
+
+def test_overview_warns_when_lines_were_passed_over(server, opened):  # noqa: F811
+    page, pid, errors = opened("Order", dims=DIMS[:1])
+    for k in "12":
+        page.keyboard.press(k)
+    page.click("#cd-tabs button[data-t='analyse']")
+    page.wait_for_function("() => /2 of 12 lines coded/.test(document.querySelector('#ca-out').textContent)")
+    assert "may not be a random sample" not in page.text_content("#ca-notes")
+    page.click("#cd-tabs button[data-t='code']")
+    for k in ["ArrowDown", "ArrowDown", "1"]:
+        page.keyboard.press(k)
+    page.click("#cd-tabs button[data-t='analyse']")
+    page.wait_for_function("() => /3 of 12 lines coded/.test(document.querySelector('#ca-out').textContent)")
+    assert "2 lines without a code come" in page.text_content("#ca-notes"), page.text_content("#ca-notes")
+    assert "Sense: the coded lines may not be a random sample. 2 lines" in page.text_content("#ca-notes")
+    assert errors == []
+
+
+def test_keys_typed_while_a_project_loads(server, browser, opened):  # noqa: F811
+    """They go to the lines still shown, never to the same row of the project being opened."""
+    page, a, errors = opened("First", dims=DIMS[:1])
+    b = _api(server, "/api/coding", {"query": "hope", "qtype": "simple", "name": "Second", "sample_size": 5, "seed": 1,
+                                     "dimensions": DIMS[:1]})["id"]
+    page.evaluate("""() => { const f = window.fetch; window.fetch = async (u, o) => {
+      if (/reading-passages|ctx=20/.test(String(u))) await new Promise(r => setTimeout(r, 600)); return f(u, o); }; }""")
+    page.evaluate("loadProjects()")
+    page.wait_for_function("id => [...document.querySelector('#cd-proj').options].some(o => o.value === id)", arg=b)
+    page.wait_for_timeout(1000)
+    page.evaluate("id => { openProject(id); }", b)
+    page.wait_for_timeout(300)
+    page.keyboard.press("2")
+    page.wait_for_function("id => CD.proj.id === id && document.querySelectorAll('#cd-lines tr[data-i]').length === 5", arg=b)
+    page.evaluate("cdSaved()")
+    assert _codes(server, a) == {0: ["concern"]} and _codes(server, b) == {}
+    page.select_option("#cd-ctx", "20")                  # the same project read again: the code typed meanwhile stays
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("1")
+    page.wait_for_function("() => CD.ctx === 20 && document.querySelector('#cd-lines .cat-pick.on')?.textContent === 'emotion▾'")
+    page.wait_for_timeout(1500)
+    assert page.text_content("#cd-lines tr[data-i='0'] .cat-pick") == "emotion▾" and _codes(server, b) == {0: ["emotion"]}
+    page.keyboard.press("ArrowUp")
+    page.evaluate("id => { openProject(id); }", b)       # opened a second time while a code is typed
+    page.keyboard.press("3")
+    page.wait_for_timeout(2000)
+    assert page.text_content("#cd-lines tr[data-i='0'] .cat-pick") == "other▾" and _codes(server, b) == {0: ["other"]}
+    _api(server, f"/api/coding/{b}", method="DELETE")
     assert errors == []
 
 

@@ -70,6 +70,44 @@ def _clean_scheme(dims):
     return out
 
 
+class CoderClash(ValueError):
+    """An imported project has codes of coders who already have other codes here."""
+
+    def __init__(self, coders):
+        self.coders = coders
+        super().__init__("This project already has other codes by " + ", ".join(coders))
+
+
+def _has_codes(a, b):
+    """Whether a coder's codes a contain all the codes b (concordance lines)."""
+    return all(a.get(k, {}).get(d) == v for k, entry in b.items() for d, v in entry.items())
+
+
+def merge_coders(cur, new, choice=None, has=_has_codes):
+    """Add the coders of an imported copy, new = {coder: codes}, to those of the project, cur. For a
+    coder of both, the codes that contain the other's are kept; if each has codes the other lacks,
+    nothing is changed and CoderClash is raised, unless choice[coder] says what to do: another name
+    for the imported codes, the same name (they replace the codes here), or "" (leave them out)."""
+    choice = choice or {}
+    out, clash = {}, []
+    for coder, codes in new.items():
+        to = str(choice.get(coder, coder)).strip()
+        if not to:
+            continue
+        here = out.get(to, cur.get(to))
+        if here is None or has(codes, here):
+            out[to] = codes
+        elif has(here, codes):
+            continue
+        elif to == coder and coder in choice and to not in out:
+            out[to] = codes
+        else:
+            clash.append(coder)
+    if clash:
+        raise CoderClash(clash)
+    cur.update(out)
+
+
 def _removed(proj):
     """Indices of the lines taken out of the sample by hand."""
     return {i for i, ln in enumerate(proj["lines"]) if ln.get("removed")}
@@ -425,21 +463,21 @@ class CodingStore:
         proj["codes"][coder] = json.loads(json.dumps(proj["codes"].get(copy_from, {}))) if copy_from else {}
         return proj
 
-    def merge_import(self, data):
-        """Import a project file. Same project id: the coders it contains are added (or replace
-        coders of the same name); otherwise it becomes a new project. One of the two copies may have
+    def merge_import(self, data, choice=None):
+        """Import a project file. Same project id: the coders it contains are added (for coders
+        of the same name, see merge_coders); otherwise it becomes a new project. One of the two copies may have
         more lines than the other (a sample enlarged in one of them): the first lines are the same."""
         if not isinstance(data, dict):
             raise ValueError("This is not a coding project file")
         with _lock:
-            return self._merge_import(data)
+            return self._merge_import(data, choice)
 
-    def _merge_import(self, data):
+    def _merge_import(self, data, choice=None):
         if data.get("kind") == "reading":
             from . import reading
             if not ID_RX.match(str(data.get("id", ""))):
                 data["id"] = _new_id()
-            return reading.merge_import(self, data)
+            return reading.merge_import(self, data, choice)
         for k in ("id", "cql", "lines", "codes", "dimensions"):
             if not data.get(k) and (k not in data or k == "lines"):
                 raise ValueError("This is not a coding project file")
@@ -458,6 +496,7 @@ class CodingStore:
         if any((x["s"], x["e"]) != (y["s"], y["e"]) for x, y in zip(cur["lines"][:n], data["lines"][:n])):
             raise ValueError("Same project id but different lines (was the query changed in one of the copies?): "
                              "cannot merge")
+        merge_coders(cur["codes"], data["codes"], choice)
         if len(data["lines"]) > len(cur["lines"]):
             cur["lines"] += data["lines"][n:]        # the lines here stay as they are (some may be removed)
             for k in ("sample_size", "total_hits", "eligible"):
@@ -471,8 +510,6 @@ class CodingStore:
                 cd = next(x for x in cur["dimensions"] if x["id"] == d["id"])
                 have = {x["id"] for x in cd["categories"]}
                 cd["categories"] += [x for x in d["categories"] if x["id"] not in have]
-        for coder, codes in data["codes"].items():
-            cur["codes"][coder] = codes
         self.save(cur)
         return cur, "merged", 0
 
@@ -541,7 +578,12 @@ class CodingStore:
                                  "est": p * total if p is not None else None,
                                  "est_lo": float(lo[k]) * total if n else None,
                                  "est_hi": float(hi[k]) * total if n else None})
-                out.append({"id": d["id"], "name": d["name"], "coded": n, "categories": cats})
+                # lines passed over: not coded, but before a coded line in the random order of the sample.
+                # Without any, the coded lines are the first ones of that order: a random sample too
+                todo = [i for i in np.flatnonzero(~coded).tolist() if i not in removed]
+                last = int(np.flatnonzero(coded)[-1]) if n else -1
+                out.append({"id": d["id"], "name": d["name"], "coded": n, "categories": cats,
+                            "skipped": sum(i < last for i in todo)})
             notes = sum(1 for k, e in codes.items() if e.get("_note") and int(k) not in removed)
             return {"kind": kind, "dims": out, "n_lines": n_lines, "n_removed": len(removed), "total_hits": total,
                     "sampled_all": len(proj["lines"]) >= proj.get("eligible", total) and not proj.get("max_per_doc"),

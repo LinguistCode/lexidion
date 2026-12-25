@@ -115,6 +115,9 @@ search (up to 200,000), in the current sort order, with the current filter and s
 | `id` | the document's `id` attribute (for example `file34053888` in a Sketch Engine vertical file); empty when the corpus has none |
 | `left`, `node`, `right` | the left context, the hit, the right context (as many tokens as the view's context) |
 
+The file is in UTF-8 with a byte order mark, so that Excel shows accents correctly; in Python, read it
+with `encoding="utf-8-sig"` (R's `readr` and pandas skip the mark by themselves).
+
 The other metadata of a line are in the line details of the KWIC view and in the wider context.
 
 When the lines are a sample, a first line records it: the number of lines drawn and of hits,
