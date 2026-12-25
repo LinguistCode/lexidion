@@ -1260,6 +1260,8 @@ class Corpus:
 
     def context(self, start, end, width=120):
         start, end = int(start), int(end)
+        if not 0 <= start < end <= self.N:
+            raise ValueError("This position is not in the corpus (its index was rebuilt)")
         d = int(self.doc_id[start])
         ds, de = int(self.doc_starts[d]), int(self.doc_starts[d + 1])
         a, b = max(ds, start - width), min(de, end + width)

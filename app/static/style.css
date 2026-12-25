@@ -532,7 +532,7 @@ span.sig { font-weight: 700; color: var(--primary); }
 .cd-dims { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
 .cd-dim { padding: 10px 12px; }
 .cd-dim .row { margin: 0 0 8px; }
-.cd-dim .dname { flex: 1; font-weight: 600; }
+.cd-dim .dname { flex: 1; min-width: 0; font-weight: 600; }
 .cd-dim textarea { width: 100%; box-sizing: border-box; font: inherit; border: 1px solid var(--outline-variant); border-radius: 8px; padding: 6px 8px; background: var(--surface-lowest); color: var(--on-surface); resize: vertical; }
 .cd-progress { display: flex; align-items: center; gap: 10px; font-size: .88em; color: var(--on-surface-variant); }
 .cd-progress .bar { width: 180px; height: 8px; border-radius: 99px; background: var(--surface-container); overflow: hidden; }

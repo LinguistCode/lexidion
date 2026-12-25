@@ -3,6 +3,7 @@
 one category per line and dimension), the codes of one or more coders, and analyses of the codes."""
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import secrets
@@ -81,18 +82,33 @@ class DimensionLibrary:
     def __init__(self, root):
         self.path = Path(root) / "coding-dimensions.json"
 
-    def list(self):
+    def _read(self):
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except FileNotFoundError:
             return []
         return [d for d in data.get("dimensions", []) if isinstance(d, dict) and d.get("name")]
+
+    def list(self):
+        try:
+            return self._read()
+        except (OSError, ValueError):
+            return []
+
+    def _current(self):
+        """The saved dimensions, before a change: an unreadable file is an error, not an empty
+        list that the change would then write over the file."""
+        try:
+            return self._read()
+        except (OSError, ValueError) as ex:
+            raise ValueError(f"The saved dimensions cannot be read at the moment, so nothing was changed "
+                             f"({self.path}: {ex})") from None
 
     def _write(self, dims):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"dimensions": dims}, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+        _retry(lambda: tmp.replace(self.path))
 
     def save(self, name, categories):
         """Add a dimension, or replace the one with the same name."""
@@ -105,7 +121,7 @@ class DimensionLibrary:
         if not name or len(cats) < 2:
             raise ValueError("A dimension needs a name and at least two categories")
         with _lock:
-            dims = [d for d in self.list() if d["name"] != name]
+            dims = [d for d in self._current() if d["name"] != name]
             dims.append({"name": name, "categories": cats, "saved": time.strftime("%Y-%m-%d %H:%M")})
             dims.sort(key=lambda d: d["name"].casefold())
             self._write(dims)
@@ -113,7 +129,7 @@ class DimensionLibrary:
 
     def delete(self, name):
         with _lock:
-            self._write([d for d in self.list() if d["name"] != name])
+            self._write([d for d in self._current() if d["name"] != name])
         return self.list()
 
 
@@ -142,6 +158,16 @@ class CodingStore:
             tmp = p.with_suffix(".tmp")
             tmp.write_text(json.dumps(proj, ensure_ascii=False), encoding="utf-8")
             _retry(lambda: tmp.replace(p))     # Windows: the file may be open in an antivirus or a sync client
+
+    @contextlib.contextmanager
+    def edit(self, pid):
+        """The project, to be changed in the `with` block and then saved (not if the block raises).
+        One change at a time: requests that arrive together would otherwise all read the project
+        before any of them saves it, and only the last one's change would be kept."""
+        with _lock:
+            proj = self.load(pid)
+            yield proj
+            self.save(proj)
 
     def list(self):
         out = []
@@ -401,16 +427,23 @@ class CodingStore:
 
     def merge_import(self, data):
         """Import a project file. Same project id: the coders it contains are added (or replace
-        coders of the same name); otherwise it becomes a new project."""
+        coders of the same name); otherwise it becomes a new project. One of the two copies may have
+        more lines than the other (a sample enlarged in one of them): the first lines are the same."""
+        if not isinstance(data, dict):
+            raise ValueError("This is not a coding project file")
+        with _lock:
+            return self._merge_import(data)
+
+    def _merge_import(self, data):
         if data.get("kind") == "reading":
             from . import reading
             if not ID_RX.match(str(data.get("id", ""))):
                 data["id"] = _new_id()
             return reading.merge_import(self, data)
         for k in ("id", "cql", "lines", "codes", "dimensions"):
-            if k not in data:
+            if not data.get(k) and (k not in data or k == "lines"):
                 raise ValueError("This is not a coding project file")
-        if not ID_RX.match(data["id"]):
+        if not ID_RX.match(str(data["id"])):
             data["id"] = _new_id()
         try:
             cur = self.load(data["id"])
@@ -421,11 +454,15 @@ class CodingStore:
             data["imported_mismatch"] = bad
             self.save(data)
             return data, "created", bad
-        if [(x["s"], x["e"]) for x in cur["lines"]] != [(x["s"], x["e"]) for x in data["lines"]][:len(cur["lines"])]:
+        n = min(len(cur["lines"]), len(data["lines"]))
+        if any((x["s"], x["e"]) != (y["s"], y["e"]) for x, y in zip(cur["lines"][:n], data["lines"][:n])):
             raise ValueError("Same project id but different lines (was the query changed in one of the copies?): "
                              "cannot merge")
         if len(data["lines"]) > len(cur["lines"]):
-            cur["lines"] = data["lines"]
+            cur["lines"] += data["lines"][n:]        # the lines here stay as they are (some may be removed)
+            for k in ("sample_size", "total_hits", "eligible"):
+                if k in data:
+                    cur[k] = data[k]
         cur_ids = {d["id"] for d in cur["dimensions"]}
         for d in data["dimensions"]:
             if d["id"] not in cur_ids:

@@ -11,6 +11,15 @@ const CAT_COLORS = ["#024127", "#5a9e84", "#b5dccb", "#b0603a", "#e8b597", "#4d5
 const enc = encodeURIComponent;
 const cq = () => "?corpus=" + enc(S.corpus);
 
+// Codes, notes and removed lines are shown at once and saved one after the other, in the order they
+// were made: keys can be typed faster than a slow disk saves. Whatever reads the project from the
+// server (opening it, analyses, exports) first waits for the changes being saved (cdSaved).
+function cdSave(fn) {
+  CD.queue = (CD.queue || Promise.resolve()).then(fn).catch(e => showError(e.message));
+  return CD.queue;
+}
+const cdSaved = () => Promise.all([CD.queue, RD.queue]);
+
 function codingReset() {
   Object.assign(CD, { corpus: null, projects: [], proj: null, coder: null, page: 1, active: 0, dim: 0, visible: [] });
   if ($("#cd-main")) { $("#cd-main").hidden = true; $("#cd-form").hidden = true; }
@@ -36,9 +45,17 @@ async function loadProjects(selectId) {
   await openProject(sel.value);
 }
 async function openProject(pid, keep) {
+  const seq = CD.seq = (CD.seq || 0) + 1;
+  // the scheme form edits the project that was open: it must not be saved into another one
+  if (CD.editing && CD.proj?.id !== pid) { $("#cd-form").hidden = true; CD.requery = null; }
+  await cdSaved();
+  let proj;
   try {
-    CD.proj = await api(`/api/coding/${pid}${cq()}&ctx=${CD.ctx}`);
-  } catch (e) { showError(e.message); return; }
+    proj = await api(`/api/coding/${pid}${cq()}&ctx=${CD.ctx}`);
+  } catch (e) { if (seq === CD.seq) showError(e.message); return; }
+  if (seq !== CD.seq) return;            // another project was chosen meanwhile
+  keep = keep && CD.proj?.id === pid;
+  CD.proj = proj;
   store.set("code.proj." + S.corpus, pid);
   const P = CD.proj;
   const coders = Object.keys(P.codes);
@@ -60,9 +77,13 @@ async function openProject(pid, keep) {
   buildAnalysisOptions();
   renderInfo();
   CD.passages = {};
-  try { CD.passages = (await api(`/api/coding/${P.id}/reading-passages${cq()}`)).lines; } catch (e) { /* the lines are shown without them */ }
+  let passages = {};
+  try { passages = (await api(`/api/coding/${P.id}/reading-passages${cq()}`)).lines; } catch (e) { /* the lines are shown without them */ }
+  if (CD.proj !== P) return;
+  CD.passages = passages;
   $("#cd-sugg-l").hidden = !Object.keys(CD.passages).length;
   renderLines(keep);
+  if (!$("#cd-analyse").hidden) setCodingTab("analyse");
 }
 // passages of reading projects that contain the line's hit: a read-only note, and (option) the
 // categories they propose on this project's dimensions of the same name, to accept line by line
@@ -137,12 +158,21 @@ function visibleLines() {
   if ($("#cd-order").value === "corpus") idx.sort((a, b) => P.view[a].start - P.view[b].start);
   return idx;
 }
-function renderLines(keepActive) {
+// keep: the list of lines stays the one the filter gave when it was chosen, without the lines removed
+// since (or put back). A line that no longer matches the filter because it was just coded keeps its
+// place, so that the pages do not shift under the coder; the active line stays active.
+function renderLines(keep) {
   const P = CD.proj;
-  CD.visible = visibleLines();
+  const gone = $("#cd-filter").value === "removed";
+  CD.visible = keep ? CD.visible.filter(i => P.view[i] && P.view[i].removed === gone) : visibleLines();
   const pages = Math.max(1, Math.ceil(CD.visible.length / CD.perPage));
-  CD.page = Math.min(CD.page, pages);
-  if (!keepActive) CD.active = (CD.page - 1) * CD.perPage;
+  if (keep) {
+    CD.active = Math.max(0, Math.min(CD.active, CD.visible.length - 1));
+    CD.page = Math.floor(CD.active / CD.perPage) + 1;
+  } else {
+    CD.page = Math.min(CD.page, pages);
+    CD.active = (CD.page - 1) * CD.perPage;
+  }
   const slice = CD.visible.slice((CD.page - 1) * CD.perPage, CD.page * CD.perPage);
   const f = $("#cd-filter").value;
   const other = f.startsWith("dis:") ? f.slice(4) : null;
@@ -166,12 +196,13 @@ function renderLines(keepActive) {
   const pager = $("#cd-pager");
   pager.replaceChildren();
   if (pages > 1) {
-    pager.append(el("button", { class: "btn small", disabled: CD.page <= 1, onclick: () => { CD.page--; renderLines(); } }, "‹ Previous"),
+    pager.append(el("button", { class: "btn small", disabled: CD.page <= 1, onclick: () => goPage(CD.page - 1) }, "‹ Previous"),
       el("span", { class: "hint" }, ` page ${CD.page} / ${pages} (${fmtInt(CD.visible.length)} lines) `),
-      el("button", { class: "btn small", disabled: CD.page >= pages, onclick: () => { CD.page++; renderLines(); } }, "Next ›"));
+      el("button", { class: "btn small", disabled: CD.page >= pages, onclick: () => goPage(CD.page + 1) }, "Next ›"));
   } else pager.append(el("span", { class: "hint" }, `${fmtInt(CD.visible.length)} lines`));
   markActive(false);
 }
+const goPage = p => { CD.active = (p - 1) * CD.perPage; renderLines(true); };
 const catStyle = ci => `--c:${CAT_COLORS[ci % CAT_COLORS.length]};--t:${[0, 3, 5, 7, 9, 11].includes(ci % 12) ? "#fff" : "#1a1c1c"}`;
 function lineRow(i, other) {
   const P = CD.proj, v = P.view[i], e = entryOf(i), o = other ? entryOf(i, other) : null;
@@ -228,41 +259,52 @@ function markActive(scroll = true) {
 async function setCode(i, di, ci, fromKey) {
   const P = CD.proj, d = P.dimensions[di];
   if (!d) return;
-  const codes = codesOf();
-  const before = JSON.stringify(codes[String(i)] || {});
-  const e = codes[String(i)] = codes[String(i)] || {};
   const cat = ci === null ? null : d.categories[ci]?.id;
   if (ci !== null && !cat) return;
-  if (cat) e[d.id] = cat; else delete e[d.id];
-  if (!Object.keys(e).length) delete codes[String(i)];
-  refreshRow(i);
-  try {
-    await api(`/api/coding/${P.id}/code`, { coder: CD.coder, line: i, dim: d.id, cat });
-  } catch (err) {
-    codes[String(i)] = JSON.parse(before);
-    refreshRow(i);
-    showError("Not saved: " + err.message);
-    return;
-  }
-  updateProgress();
+  const coder = CD.coder, corpus = S.corpus, before = entryOf(i)[d.id];
+  setEntry(P, coder, i, d.id, cat);
   if (fromKey && cat) {
     if (di < P.dimensions.length - 1) { CD.dim = di + 1; markActive(); }
     else if ($("#cd-auto").checked && isDone(i)) moveLine(1, true);
   }
+  await cdSave(async () => {
+    try {
+      await api(`/api/coding/${P.id}/code`, { corpus, coder, line: i, dim: d.id, cat });
+    } catch (err) {
+      if ((P.codes[coder]?.[String(i)]?.[d.id] || null) === cat) setEntry(P, coder, i, d.id, before);   // not changed again since
+      showError(`Line ${i + 1}: not saved (${err.message})`);
+    }
+  });
+}
+// one value (a category, or the note) of a coder's entry for a line, on the page
+function setEntry(P, coder, i, key, value) {
+  const codes = P.codes[coder] = P.codes[coder] || {};
+  const e = codes[String(i)] = codes[String(i)] || {};
+  if (value) e[key] = value; else delete e[key];
+  if (!Object.keys(e).length) delete codes[String(i)];
+  if (CD.proj !== P || CD.coder !== coder) return;
+  CD.lastAnalysisFor = null;
+  refreshRow(i);
+  updateProgress();
 }
 async function setRemoved(i, removed) {
-  const P = CD.proj;
-  try {
-    const r = await api(`/api/coding/${P.id}/line`, { corpus: S.corpus, line: i, removed });
-    P.view[i].removed = removed;
-    P.summary = r.summary;
-  } catch (e) { showError(e.message); return; }
-  CD.lastAnalysisFor = null;
-  const at = CD.active;
-  renderInfo();
-  renderLines(true);
-  CD.active = Math.min(at, Math.max(0, CD.visible.length - 1));
-  markActive(false);
+  const P = CD.proj, corpus = S.corpus;
+  const show = on => {
+    P.view[i].removed = on;
+    if (CD.proj !== P) return;
+    CD.lastAnalysisFor = null;
+    updateProgress();
+    renderLines(true);
+  };
+  show(removed);
+  await cdSave(async () => {
+    try { await api(`/api/coding/${P.id}/line`, { corpus, line: i, removed }); }
+    catch (e) {
+      show(!removed);
+      if (CD.proj === P) renderLines();      // the line comes back in the list
+      showError(`Line ${i + 1}: not saved (${e.message})`);
+    }
+  });
 }
 
 // ------------------------------------------------------------------ the category menu of a cell
@@ -332,24 +374,40 @@ function editNote(i) {
   const td = tr?.querySelector("td.note");
   if (!td) return;
   const cur = entryOf(i)._note || "";
-  const inp = el("input", { type: "text", value: cur, class: "note-in", placeholder: "Note (Enter to save, Esc to cancel)" });
+  const inp = el("input", { type: "text", value: cur, class: "note-in", placeholder: "Note (Enter or a click elsewhere saves, Esc cancels)" });
   td.replaceChildren(inp);
   inp.focus({ preventScroll: true });
-  inp.addEventListener("keydown", async ev => {
-    ev.stopPropagation();
-    if (ev.key === "Escape") { refreshRow(i); return; }
-    if (ev.key !== "Enter") return;
+  const P = CD.proj, coder = CD.coder, corpus = S.corpus;
+  let open = true;
+  // delay: a click elsewhere in the row must reach its button before the row is drawn again
+  const close = (save, delay = 0) => {
+    if (!open) return;
+    open = false;
     const val = inp.value.trim();
-    try {
-      await api(`/api/coding/${CD.proj.id}/code`, { coder: CD.coder, line: i, note: val });
-      const codes = codesOf();
+    const redraw = () => { if (td.contains(inp) && td.isConnected) refreshRow(i); };
+    if (save && val !== cur) {
+      const codes = P.codes[coder] = P.codes[coder] || {};
       const e = codes[String(i)] = codes[String(i)] || {};
       if (val) e._note = val; else delete e._note;
       if (!Object.keys(e).length) delete codes[String(i)];
-    } catch (err) { showError(err.message); }
-    refreshRow(i);
+      CD.lastAnalysisFor = null;
+      cdSave(async () => {
+        try { await api(`/api/coding/${P.id}/code`, { corpus, coder, line: i, note: val }); }
+        catch (err) {
+          setEntry(P, coder, i, "_note", cur);
+          showError(`Line ${i + 1}: note not saved (${err.message}). Its text was: ${val}`);
+        }
+      });
+    }
+    if (delay) setTimeout(redraw, delay); else redraw();
+  };
+  inp.addEventListener("keydown", ev => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") close(false);
+    else if (ev.key === "Enter") close(true);
   });
-  inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp && td.contains(inp)) refreshRow(i); }, 150));
+  // a click elsewhere saves the note (the window losing the focus leaves it open)
+  inp.addEventListener("blur", () => { if (document.activeElement !== inp) close(true, 150); });
 }
 function codingKeys(ev) {
   if (S.page !== "code" || !CD.proj || CD.proj.kind === "reading" || $("#cd-code").hidden || !$("#cd-form").hidden || !$("#drawer").hidden && ev.key !== "Escape") return;
@@ -398,9 +456,11 @@ function collectDims() {
     });
     cats.forEach((c, j) => { if (!c.id && old[j] && !used.has(old[j].id) && !names.includes(old[j].name)) { c.id = old[j].id; used.add(old[j].id); } });
     const name = card.querySelector(".dname").value.trim();
-    old.filter(o => !used.has(o.id)).forEach(o => lost.push(`${name || "?"}: ${o.name}`));
+    if (name) old.filter(o => !used.has(o.id)).forEach(o => lost.push(`${name}: ${o.name}`));
     return { id: card.dataset.id || undefined, name, categories: cats };
   }).filter(d => d.name);
+  // dimensions of the project whose card was removed, or whose name was emptied
+  if (CD.editing) for (const d of CD.proj.dimensions) if (!dims.some(x => x.id === d.id)) lost.push(`${d.name} (the whole dimension)`);
   return { dims, lost };
 }
 // ------------------------------------------------------------------ saved dimensions (any project, any corpus)
@@ -506,7 +566,7 @@ function openForm(edit) {
       : el("b", {}, "Run a search in Concordance first: the project samples its lines."));
     $("#cd-name").value = q.text ? q.text.trim() : "";
     CD.cochran = null;
-    if (S.sample) {
+    if (S.sample && S.sample.key === sampleKey()) {
       $("#cd-size").value = S.sample.n ?? ""; $("#cd-seed").value = S.sample.seed; $("#cd-maxdoc").value = S.sample.per_doc;
       if (S.sample.cochran && S.sample.n) CD.cochran = { params: S.sample.cochran, n: S.sample.n };
     }
@@ -557,9 +617,9 @@ async function saveForm() {
 // ------------------------------------------------------------------ analyses
 function buildAnalysisOptions() {
   const P = CD.proj;
-  $("#ca-dim").replaceChildren(...P.dimensions.map(d => el("option", { value: d.id }, d.name)));
-  const coders = Object.keys(P.codes);
-  $("#ca-coder2").replaceChildren(...coders.filter(c => c !== CD.coder).map(c => el("option", { value: c }, c)));
+  const fill = (sel, opts) => { const prev = sel.value; sel.replaceChildren(...opts); if (opts.some(o => o.value === prev)) sel.value = prev; };
+  fill($("#ca-dim"), P.dimensions.map(d => el("option", { value: d.id }, d.name)));
+  fill($("#ca-coder2"), Object.keys(P.codes).filter(c => c !== CD.coder).map(c => el("option", { value: c }, c)));
   syncAnalysisControls();
 }
 function syncAnalysisControls() {
@@ -584,8 +644,11 @@ async function runAnalysis() {
   if (kind === "agreement" && !body.coder2) { showError("Add a second coder first (+ coder), and code the same lines."); return; }
   if (["crosstab", "dimdim", "time"].includes(kind) && !body.by) { showError(kind === "dimdim" ? "This needs a second dimension." : "Nothing to group by."); return; }
   showError("");
+  const seq = CD.anSeq = (CD.anSeq || 0) + 1;
   try {
+    await cdSaved();
     const res = await api(`/api/coding/${P.id}/analysis`, body);
+    if (seq !== CD.anSeq || CD.proj !== P) return;      // another analysis or project was asked for
     CD.lastAnalysis = res;
     ({ summary: renderSummary, crosstab: renderCrosstab, dimdim: renderCrosstab, time: renderTimeCoding, agreement: renderAgreement })[kind](res);
   } catch (e) { showError(e.message); }
@@ -595,25 +658,28 @@ const pct = (x, d = 1) => x === null || x === undefined ? "–" : fmtNum(100 * x
 function renderSummary(res) {
   $("#ca-stats").replaceChildren();
   const capped = CD.proj.max_per_doc > 0, removed = res.n_removed > 0;
-  const full = !removed && res.n_lines >= res.total_hits;
+  // every hit is in the sample and has a category on the dimension: counts, not estimates
+  const full = d => !removed && res.n_lines >= res.total_hits && d.coded >= res.n_lines;
+  const exact = res.dims.filter(full), allFull = res.dims.length > 0 && exact.length === res.dims.length;
   const out = $("#ca-out");
   out.replaceChildren(...res.dims.map(d => {
     const rows = d.categories;
     const t = el("table", { class: "data" },
       el("thead", {}, el("tr", {}, el("th", {}, "Category"), el("th", { class: "num" }, "Lines"), el("th", { class: "num" }, "%"), el("th", { class: "num", title: "Wilson score interval" }, "95% CI"), el("th", {}, ""),
-        !capped && !removed && !full ? el("th", { class: "num", title: "Proportion × all hits of the query" }, `Est. in all ${fmtInt(res.total_hits)} hits [95% CI]`) : null)),
+        !capped && !removed && !full(d) ? el("th", { class: "num", title: "Proportion × all hits of the query" }, `Est. in all ${fmtInt(res.total_hits)} hits [95% CI]`) : null)),
       el("tbody", {}, rows.map((c, k) => el("tr", {},
         el("td", {}, el("span", { class: "sw", style: `background:${CAT_COLORS[k % CAT_COLORS.length]}` }), c.name),
         el("td", { class: "num" }, fmtInt(c.n)), el("td", { class: "num" }, pct(c.p)), el("td", { class: "num" }, c.p === null ? "–" : `${pct(c.lo)} – ${pct(c.hi)}`),
         el("td", {}, ciBar(c.p, c.lo, c.hi, CAT_COLORS[k % CAT_COLORS.length])),
-        !capped && !removed && !full ? el("td", { class: "num" }, c.est === null ? "–" : `${fmtInt(Math.round(c.est))} [${fmtInt(Math.round(c.est_lo))}–${fmtInt(Math.round(c.est_hi))}]`) : null))));
+        !capped && !removed && !full(d) ? el("td", { class: "num" }, c.est === null ? "–" : `${fmtInt(Math.round(c.est))} [${fmtInt(Math.round(c.est_lo))}–${fmtInt(Math.round(c.est_hi))}]`) : null))));
     return el("div", { class: "card pad ca-block" }, el("h3", {}, d.name), el("p", { class: "hint" }, `${fmtInt(d.coded)} of ${fmtInt(res.n_lines)} lines coded by ${CD.coder}`), el("div", { class: "table-card" }, t));
   }));
   const notes = [];
   if (capped) notes.push(el("p", {}, `With at most ${CD.proj.max_per_doc} lines per document, the sample is not a simple random sample of the hits: the proportions describe hits with each document's weight capped, so no estimate for all hits is given.`));
   if (removed) notes.push(el("p", {}, `${fmtInt(res.n_removed)} lines were removed from the sample by hand: the counts and proportions describe the ${fmtInt(res.n_lines)} lines kept. The hits of the query also include lines like the removed ones, so the proportions are not carried over to all ${fmtInt(res.total_hits)} hits.`));
-  if (full) notes.push(el("p", {}, "Every hit of the query is coded: these are exact counts, not estimates."));
-  else if (!capped) notes.push(el("p", {}, "The confidence intervals (Wilson 1927) treat the lines as a simple random sample of the hits. Lines from the same document are not fully independent, so the intervals are somewhat too narrow when a few documents contribute many lines (use Max. lines per document to limit this)."));
+  if (allFull) notes.push(el("p", {}, "Every hit of the query is coded: these are exact counts, not estimates."));
+  else if (exact.length) notes.push(el("p", {}, `Every hit of the query is coded on ${exact.map(d => d.name).join(", ")}: exact counts, not estimates.`));
+  if (!allFull && !capped) notes.push(el("p", {}, "The confidence intervals (Wilson 1927) treat the lines as a simple random sample of the hits. Lines from the same document are not fully independent, so the intervals are somewhat too narrow when a few documents contribute many lines (use Max. lines per document to limit this)."));
   if (res.notes) notes.push(el("p", {}, `${res.notes} lines have a note (Show → with a note).`));
   $("#ca-notes").replaceChildren(...notes);
 }
@@ -740,7 +806,15 @@ function setCodingTab(t) {
   $$("#cd-tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
   $("#cd-code").hidden = t !== "code";
   $("#cd-analyse").hidden = t !== "analyse";
-  if (t === "analyse") { buildAnalysisOptions(); if (!CD.lastAnalysis || CD.lastAnalysisFor !== CD.proj.id + CD.coder) { $("#ca-kind").value = "summary"; syncAnalysisControls(); runAnalysis(); CD.lastAnalysisFor = CD.proj.id + CD.coder; } }
+  if (t !== "analyse") return;
+  buildAnalysisOptions();
+  // run again if a code, the coder or the project changed (the last two go back to the Overview)
+  const key = CD.proj.id + CD.coder;
+  if (CD.lastAnalysisFor === key) return;
+  if (CD.analysisKey !== key) $("#ca-kind").value = "summary";
+  syncAnalysisControls();
+  runAnalysis();
+  CD.lastAnalysisFor = CD.analysisKey = key;
 }
 
 // the kind of a new project: concordance lines (a sample of a query's hits) or whole documents
@@ -764,7 +838,8 @@ async function codingNewFrom(cql, name) {
 (function initCoding() {
   if (!$("#page-code")) return;
   $("#cd-proj").addEventListener("change", () => openProject($("#cd-proj").value));
-  $("#cd-coder").addEventListener("change", () => {
+  $("#cd-coder").addEventListener("change", async () => {
+    await cdSaved();
     CD.coder = $("#cd-coder").value; store.set("code.coder." + CD.proj.id, CD.coder);
     if (CD.proj.kind === "reading") { rdOpen(CD.proj, true); return; }
     buildFilterOptions(); buildAnalysisOptions(); renderInfo(); renderLines(); CD.lastAnalysisFor = null;
@@ -789,9 +864,8 @@ async function codingNewFrom(cql, name) {
     if (!CD.proj || !confirm(`Delete the coding project "${CD.proj.name}" and all its codes? Export it first if in doubt.`)) return;
     try { await api(`/api/coding/${CD.proj.id}${cq()}`, null, "DELETE"); CD.proj = null; await loadProjects(); } catch (e) { showError(e.message); }
   });
-  $("#cd-csv").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/export.csv${cq()}`; });
-  $("#cd-xlsx").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/export.xlsx${cq()}`; });
-  $("#cd-json").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/project.json${cq()}`; });
+  for (const [btn, file] of [["#cd-csv", "export.csv"], ["#cd-xlsx", "export.xlsx"], ["#cd-json", "project.json"]])
+    $(btn).addEventListener("click", async () => { await cdSaved(); if (CD.proj) location.href = `/api/coding/${CD.proj.id}/${file}${cq()}`; });
   $("#cd-import").addEventListener("change", async e => {
     const f = e.target.files[0];
     if (!f) return;

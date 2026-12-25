@@ -86,10 +86,14 @@ function rdFound() {
 
 // ------------------------------------------------------------------ one document
 async function rdLoadDoc(k) {
-  const P = RD.proj;
+  const P = RD.proj, seq = RD.seq = (RD.seq || 0) + 1;
+  await RD.queue;                        // the changes to the document shown are saved first
+  let doc;
   try {
-    RD.doc = await api(`/api/reading/${P.id}/doc/${k}${cq()}&coder=${enc(CD.coder)}`);
-  } catch (e) { showError(e.message); return; }
+    doc = await api(`/api/reading/${P.id}/doc/${k}${cq()}&coder=${enc(CD.coder)}`);
+  } catch (e) { if (seq === RD.seq) showError(e.message); return; }
+  if (seq !== RD.seq || RD.proj !== P) return;      // another document was chosen meanwhile
+  RD.doc = doc;
   RD.k = k;
   store.set("read.k." + P.id, k);
   Object.assign(RD, { sel: null, caret: null, mark: null, active: null, paint: [] });
@@ -231,15 +235,15 @@ function rdPanel() {
   if (act && rdIsHl(act)) {
     box.replaceChildren(el("h3", {}, "Highlight"), el("p", { class: "rd-excerpt" }, rdExcerpt(act.text, 14), el("span", { class: "hint" }, ` (${fmtInt(act.e - act.s)} tokens)`)),
       el("div", { class: "rd-colors" }, HL_COLORS.map(c => el("button", { type: "button", class: `rd-color hl-${c}` + (act.color === c ? " on" : ""), title: c, "aria-label": c,
-        onclick: () => rdUpdate(act.id, { color: c }) }))),
+        onclick: () => rdQueue(() => rdUpdate(act.id, { color: c })) }))),
       rdNoteBox(act),
-      el("div", { class: "row" }, el("button", { type: "button", class: "btn small primary", onclick: () => rdUpdate(act.id, { to_segment: true }) }, "Code this passage"),
-        el("button", { type: "button", class: "btn small", onclick: () => rdDelete(act.id) }, "Delete")));
+      el("div", { class: "row" }, el("button", { type: "button", class: "btn small primary", onclick: () => rdQueue(() => rdUpdate(act.id, { to_segment: true })) }, "Code this passage"),
+        el("button", { type: "button", class: "btn small", onclick: () => rdQueue(() => rdDelete(act.id)) }, "Delete")));
   } else if (act) {
     box.replaceChildren(el("h3", {}, "Passage"), el("p", { class: "rd-excerpt" }, rdExcerpt(act.text, 14), el("span", { class: "hint" }, ` (${fmtInt(act.e - act.s)} tokens)`)),
       ...P.dimensions.map((d, di) => rdCatRow(d, di, act.codes?.[d.id], rdPick)),
       rdNoteBox(act),
-      el("div", { class: "row" }, el("button", { type: "button", class: "btn small", title: "Del", onclick: () => rdDelete(act.id) }, "Delete passage"),
+      el("div", { class: "row" }, el("button", { type: "button", class: "btn small", title: "Del", onclick: () => rdQueue(() => rdDelete(act.id)) }, "Delete passage"),
         el("button", { type: "button", class: "btn small", title: "Esc", onclick: () => rdClear() }, "Close")));
   } else if (RD.sel) {
     box.replaceChildren(el("h3", {}, "Selection"), el("p", { class: "rd-excerpt" }, rdExcerpt(rdSelText(), 14), el("span", { class: "hint" }, ` (${fmtInt(RD.sel.e - RD.sel.s)} tokens)`)),
@@ -247,7 +251,7 @@ function rdPanel() {
       ...P.dimensions.map((d, di) => rdCatRow(d, di, null, rdPick)),
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn small", title: "Code later: a passage with no category yet", onclick: () => rdQueue(() => RD.sel && rdCreate1(null)) }, "Keep as passage"),
-        el("span", { class: "rd-colors" }, HL_COLORS.map(c => el("button", { type: "button", class: `rd-color hl-${c}`, title: `Highlight (${c}): a reminder, not a code (H)`, "aria-label": `highlight ${c}`, onclick: () => rdHighlight(c) }))),
+        el("span", { class: "rd-colors" }, HL_COLORS.map(c => el("button", { type: "button", class: `rd-color hl-${c}`, title: `Highlight (${c}): a reminder, not a code (H)`, "aria-label": `highlight ${c}`, onclick: () => rdQueue(() => rdHighlight(c)) }))),
         el("button", { type: "button", class: "btn small", title: "Esc", onclick: () => rdClear() }, "Cancel")));
   } else {
     box.replaceChildren(el("p", { class: "hint" }, "Select words in the text to code a passage, or click a bar in the margin to open one."),
@@ -257,7 +261,7 @@ function rdPanel() {
 function rdNoteBox(it) {
   const t = el("textarea", { class: "rd-note", rows: 2, placeholder: "Note (N)", "aria-label": "Note" });
   t.value = it.note || "";
-  t.addEventListener("change", () => rdUpdate(it.id, { note: t.value }, true));
+  t.addEventListener("change", () => { const note = t.value; rdQueue(() => rdUpdate(it.id, { note }, true)); });
   t.addEventListener("keydown", e => { if (e.key === "Escape") t.blur(); });
   return t;
 }
@@ -274,24 +278,23 @@ function rdList() {
 
 // ------------------------------------------------------------------ changes (saved at once)
 async function rdCreate1(dim, ci) {
-  const D = RD.doc, P = RD.proj;
+  const D = RD.doc, P = RD.proj, sel = RD.sel;
   const codes = dim ? { [dim.id]: dim.categories[ci].id } : {};
   try {
     const it = await api(`/api/reading/${P.id}/mark`, { corpus: S.corpus, coder: CD.coder, what: "segment", doc: D.doc, s: D.start + RD.sel.s, e: D.start + RD.sel.e, codes });
     rdData().segments.push(it);
-    RD.sel = null;
-    RD.active = it.id;
+    if (RD.sel === sel) { RD.sel = null; RD.active = it.id; }      // else other words were selected meanwhile
     rdDocList();
     rdRefresh();
   } catch (e) { showError(e.message); }
 }
 async function rdHighlight(color) {
-  const D = RD.doc, P = RD.proj;
+  const D = RD.doc, P = RD.proj, sel = RD.sel;
+  if (!sel) return;
   try {
     const it = await api(`/api/reading/${P.id}/mark`, { corpus: S.corpus, coder: CD.coder, what: "highlight", doc: D.doc, s: D.start + RD.sel.s, e: D.start + RD.sel.e, color });
     rdData().highlights.push(it);
-    RD.sel = null;
-    RD.active = it.id;
+    if (RD.sel === sel) { RD.sel = null; RD.active = it.id; }
     rdRefresh();
   } catch (e) { showError(e.message); }
 }
@@ -313,6 +316,7 @@ async function rdUpdate(id, body, quiet) {
   } catch (e) { showError(e.message); }
 }
 async function rdDelete(id) {
+  if (!rdItem(id)) return;               // deleted by the previous key
   const P = RD.proj, d = rdData();
   try {
     await api(`/api/reading/${P.id}/mark/${id}${cq()}&coder=${enc(CD.coder)}`, null, "DELETE");
@@ -426,10 +430,10 @@ function rdKeys(ev) {
   } else if (/^[1-9]$/.test(ev.key) && (RD.sel || (act && !rdIsHl(act))) && P.dimensions[RD.dim]) {
     if (+ev.key - 1 >= P.dimensions[RD.dim].categories.length) return;
     rdPick(RD.dim, +ev.key - 1, $$("#rd-edit .rd-dim")[RD.dim]?.querySelectorAll(".rd-cat")[+ev.key - 1]);
-  } else if (ev.key === "0" && act && !rdIsHl(act) && P.dimensions[RD.dim]) rdUpdate(act.id, { codes: { [P.dimensions[RD.dim].id]: null } });
-  else if ((ev.key === "h" || ev.key === "H") && RD.sel) rdHighlight(HL_COLORS[0]);
+  } else if (ev.key === "0" && act && !rdIsHl(act) && P.dimensions[RD.dim]) { const dim = P.dimensions[RD.dim].id; rdQueue(() => rdUpdate(act.id, { codes: { [dim]: null } })); }
+  else if ((ev.key === "h" || ev.key === "H") && RD.sel) rdQueue(() => rdHighlight(HL_COLORS[0]));
   else if ((ev.key === "n" || ev.key === "N") && act) $("#rd-edit .rd-note")?.focus();
-  else if ((ev.key === "Delete" || ev.key === "Backspace") && act) rdDelete(act.id);
+  else if ((ev.key === "Delete" || ev.key === "Backspace") && act) rdQueue(() => rdDelete(act.id));
   else handled = false;
   if (handled) ev.preventDefault();
 }
@@ -525,7 +529,7 @@ async function rdRunAnalysis() {
   });
   $("#rd-prev").addEventListener("click", () => rdLoadDoc(RD.k - 1));
   $("#rd-next").addEventListener("click", () => rdLoadDoc(RD.k + 1));
-  $("#rd-done").addEventListener("change", e => rdSetDone(e.target.checked));
+  $("#rd-done").addEventListener("change", e => { const done = e.target.checked; rdQueue(() => rdSetDone(done)); });
   $$("#rd-tabs button").forEach(b => b.addEventListener("click", () => rdTab(b.dataset.t)));
   $("#ra-kind").addEventListener("change", () => { rdAnalyseSync(); rdRunAnalysis(); });
   $("#ra-run").addEventListener("click", rdRunAnalysis);
