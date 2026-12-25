@@ -28,7 +28,7 @@ import time
 import numpy as np
 
 from . import stats
-from .coding import _clean_scheme, _new_id
+from .coding import _clean_scheme, _new_id, merge_coders
 
 KIND = "reading"
 MAX_DOCS = 5000
@@ -243,7 +243,12 @@ def summary(proj):
             "created": proj.get("created"), "modified": proj.get("modified"), "n_dims": len(dims)}
 
 
-def merge_import(store, data):
+def _has_marks(a, b):
+    """Whether a coder's passages, highlights and documents read a contain all those of b."""
+    return all(x in a.get(k, []) for k in _empty() for x in b.get(k, []))
+
+
+def merge_import(store, data, choice=None):
     """Import a reading project file: a new project, or the coders of a copy of the same project."""
     for k in ("id", "documents", "codes", "dimensions"):
         if k not in data:
@@ -257,6 +262,7 @@ def merge_import(store, data):
         return data, "created", check(store, data)
     if not is_reading(cur) or [x["file"] for x in cur["documents"]] != [x["file"] for x in data["documents"]]:
         raise ValueError("Same project id but different documents: cannot merge")
+    merge_coders(cur["codes"], data["codes"], choice, _has_marks)
     cur_ids = {d["id"] for d in cur["dimensions"]}
     for d in data["dimensions"]:
         if d["id"] not in cur_ids:
@@ -265,8 +271,6 @@ def merge_import(store, data):
             cd = next(x for x in cur["dimensions"] if x["id"] == d["id"])
             have = {x["id"] for x in cd["categories"]}
             cd["categories"] += [x for x in d["categories"] if x["id"] not in have]
-    for coder, codes in data["codes"].items():
-        cur["codes"][coder] = codes
     store.save(cur)
     return cur, "merged", 0
 

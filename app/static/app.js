@@ -343,7 +343,7 @@ function submitForm() {
     // A query that looks like CQL ([attr="…"], "…", a parenthesised group, possibly labelled, a structure
     // <s/> or <doc …/>, or CWB's MU(…)) is run as CQL
     const looksCql = /^(\w+:\s*)?[\[(]/.test(txt) || /^(\w+:\s*)?"[^"]*"(%c)?(\s|$)/.test(txt) || /^(<\s*(s|doc|text)\b|MU\s*\()/.test(txt);
-    q = { qtype: looksCql ? "cql" : "simple", text: txt, match_case: false };
+    q = { qtype: looksCql ? "cql" : "simple", text: txt, match_case: false, default_attr: "word" };
   }
   else {
     const t = currentQtype();
@@ -532,7 +532,7 @@ function detSave(ch) {
   store.set("details", { ...detSettings(), ...ch });
   detSync();
   if (S.kwic?.res) renderKwic(S.kwic.res);
-  if (typeof CD !== "undefined" && CD.proj && $("#cd-lines").tBodies.length) renderLines(true);
+  if (typeof CD !== "undefined" && CD.proj?.view && $("#cd-lines").tBodies.length) renderLines(true);
 }
 // the parts shown for a line ({ doc, dpos, meta }), in the order of the options
 function detParts(l) {
@@ -604,17 +604,22 @@ function previewCochran() {
   }, 250);
 }
 
+// what a sample was drawn from: another search, subcorpus, filter or corpus drops it
+const sampleKey = () => JSON.stringify([S.corpus, S.q.text, S.q.qtype, S.q.match_case, S.q.default_attr || "word", $("#subc").value, S.filter]);
+// Returns false if the search failed. Only the answer to the last search is shown: a slow one
+// that arrives after a later one is ignored.
 async function runKwic(page = 1) {
+  const seq = S.kwicSeq = (S.kwicSeq || 0) + 1;
   showError("");
   closeMenus();
   const v = S.view;
   const body = { ...queryBody(), page, page_size: v.pageSize, sort: v.sort, sort_attr: v.sortAttr, ctx: v.ctx, view: v.view };
-  const qk = JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]);
-  if (S.sample && S.sample.key !== qk) S.sample = null;   // a new search drops the sample
+  if (S.sample && S.sample.key !== sampleKey()) S.sample = null;   // a new search drops the sample
   if (S.sample) body.sample = { n: S.sample.n, seed: S.sample.seed, per_doc: S.sample.per_doc,
     ...(S.sample.cochran ? { cochran: S.sample.cochran } : {}) };
   try {
     const res = await api("/api/kwic", body);
+    if (seq !== S.kwicSeq) return true;
     S.kwic = { body, res };
     if (S.sample && res.sample) S.sample.n = res.sample.n;   // Cochran: the size the server computed
     S.kwicPage = page;
@@ -622,9 +627,12 @@ async function runKwic(page = 1) {
     store.set("view", S.view);
     if (S.page !== "kwic") setPage("kwic"); else showKwicView();
     renderKwic(res);
+    return true;
   } catch (e) {
+    if (seq !== S.kwicSeq) return true;
     showError(e.message);
     if (S.page === "kwic" && !S.kwic) { S.showForm = true; showKwicView(); }
+    return false;
   }
 }
 
@@ -697,11 +705,14 @@ function renderKwic(res) {
   }
 }
 
+const CTX_MAX = 2000;   // tokens on each side (the server's limit)
 async function openContext(line, width) {
   S.ctxLine = line;
-  S.ctxWidth = width || 120;
+  S.ctxWidth = Math.min(CTX_MAX, width || 120);
   try {
     const res = await api("/api/context", { start: line.start, end: line.end, width: S.ctxWidth });
+    if (S.ctxLine !== line) return;      // another line was opened meanwhile
+    $("#ctx-more").disabled = S.ctxWidth >= CTX_MAX || (res.at_doc_start && res.at_doc_end);
     $("#drawer-title").textContent = refLabel(res.meta);
     $("#drawer-meta").replaceChildren(...Object.entries(res.meta).flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, v)]));
     const box = $("#drawer-body");
@@ -1849,7 +1860,8 @@ async function switchCorpus(id) {
   S.corpus = id;
   corpusTitle();
   store.set("corpus", id);
-  S.kwic = null; S.showForm = true; S.filter = null;
+  S.kwic = null; S.showForm = true; S.filter = null; S.kwicSeq = (S.kwicSeq || 0) + 1; S.ctxLine = null;
+  $("#drawer").hidden = true;
   S.ranFor = { freq: null, coll: null, cmp: null, time: null };
   for (const t of ["fr-table", "c-table", "kw-table", "cmp-groups", "cmp-pairs", "t-table", "u-table"]) { $("#" + t).replaceChildren(); delete S.tables[t]; }
   wlReset();
@@ -2137,7 +2149,7 @@ function init() {
     if ($("#smp-seed").value === "") newSeed();
     const cochran = smpMode() === "cochran" ? cochranParams() : null;
     S.sample = { n: cochran ? null : Math.max(1, +$("#smp-n").value || 250), seed: +$("#smp-seed").value, per_doc: +$("#smp-doc").value || 0,
-      cochran, key: JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]) };
+      cochran, key: sampleKey() };
     runKwic(1);
   });
   $("#smp-off").addEventListener("click", () => { S.sample = null; runKwic(1); });
@@ -2195,11 +2207,13 @@ function init() {
       $("#f-value").focus();
     }
   });
-  const applyFilter = () => {
-    const v = $("#f-value").value.trim();
+  const applyFilter = async () => {
+    const v = $("#f-value").value.trim(), before = S.filter;
     S.filter = v ? { mode: $("#f-mode").value, attr: $("#f-attr").value, value: v, left: +$("#f-left").value || 0, right: +$("#f-right").value || 0 } : null;
+    const mine = S.filter;
     $("#filter-panel").hidden = true;
-    runKwic(1);
+    // refused (an invalid expression): the lines shown keep their filter, and this one can be corrected
+    if (!await runKwic(1) && S.filter === mine) { S.filter = before; $("#filter-panel").hidden = false; }
   };
   $("#f-apply").addEventListener("click", applyFilter);
   $("#f-value").addEventListener("keydown", e => { if (e.key === "Enter") applyFilter(); });

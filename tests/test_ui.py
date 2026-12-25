@@ -514,7 +514,7 @@ def test_concordance_and_coding_excel_downloads(server, browser):
     with page.expect_download() as dl:
         page.click("#menu-download [data-dl=csv]")
     assert dl.value.suggested_filename == "concordance.csv" and page.is_hidden("#menu-download")
-    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8"))))
+    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8-sig"))))
     page.click("[data-menu=download]")
     with page.expect_download() as dl:
         page.click("#menu-download [data-dl=xlsx]")

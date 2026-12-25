@@ -110,7 +110,7 @@ def xlsx_of(client, path, body=None):
 def csv_rows(client, body):
     r = client.post("/api/kwic.csv", json=body)
     assert r.status_code == 200, r.text
-    return [row for row in csv.reader(io.StringIO(r.text)) if not row[0].startswith("# ")]
+    return [row for row in csv.reader(io.StringIO(r.content.decode("utf-8-sig"))) if not row[0].startswith("# ")]
 
 
 def params(wb):

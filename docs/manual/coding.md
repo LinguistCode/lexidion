@@ -114,16 +114,26 @@ the line or in the first column: the same settings as in the Concordance's
 With **Next line when done** checked, the cursor moves on once every dimension of a line is coded.
 **Show** filters the lines: all, not fully coded, fully coded, with a note, removed from the
 sample, a given category, or (with several coders) the disagreements with another coder, whose
-choice is then shown under each cell. **Order** shows the lines in the order
+choice is then shown under each cell. The list is made when the filter is chosen: a line that you
+code stays in its place until you choose the filter again, so that the pages do not shift while you
+work. **Order** shows the lines in the order
 of the sample (random) or of the corpus. The bar on the right shows progress.
+
+Every code, note and removed line is saved at once, in the background: you can go on typing without
+waiting. A note is saved with Enter or by clicking elsewhere (Esc cancels it). If something could
+not be saved, a message names the line and the page takes the change back.
 
 ### Several coders
 
 Click **+ coder** to add a coder; the menu **Coder** chooses who is coding. Each coder's codes are
 kept separately. To code on another computer, export the project with **Project** (a `.json` file),
 send it, and have the second coder **Import** it, code, and export it again; importing it back merges
-that coder's codes into the original project (same project and lines). A project file with a
-coder of the same name replaces that coder's codes.
+that coder's codes into the original project (same project and lines; the sample may have been
+enlarged in one of the two copies). When a coder has different codes in the project and in the file
+(for instance because both of you kept the default name *A*), the app asks what to do with those of
+the file: give another name to keep both, keep the name to replace the codes of the project, or leave
+the name empty to leave them out. If one copy only has more codes than the other, the fuller one is
+kept without a question.
 
 ## Analyses
 
@@ -140,11 +150,17 @@ where $n$ is the number of lines coded on that dimension. When the sample is a s
 of the hits (no maximum per document, not every hit), the last column estimates the number of
 hits in each category among all $H$ hits of the query: $\hat p H$, with the interval $[L H, U H]$
 from the Wilson bounds. No finite-population correction is applied, so these intervals are
-slightly conservative when the sample is a large share of the hits. When every hit is coded, the
-counts are exact and no estimate is shown; with a maximum per document, the sample is not a simple
+slightly conservative when the sample is a large share of the hits. When every hit is in the sample
+and coded on the dimension, the counts are exact and no estimate is shown; with a maximum per document, the sample is not a simple
 random sample of the hits and no estimate is given. When lines were removed from the sample by hand,
 the counts and percentages describe the lines kept, and no estimate for all the hits is given
 either: the hits also contain lines like the removed ones, in an unknown number.
+
+These figures assume that the coded lines are themselves a random part of the sample. This holds when
+the lines are coded in the order of the sample, even if you stop before the end: the first $m$ lines
+of a random order are a simple random sample. It does not hold when coding stops midway in corpus
+order, or when hard lines are passed over. The Overview warns when lines without a code come before the
+last coded line in the order of the sample.
 
 ### Category × document attribute, Category × category
 

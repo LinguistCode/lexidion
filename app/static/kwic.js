@@ -97,6 +97,7 @@ function kwicResize(ev, table, i) {
     grip.removeEventListener("pointermove", move);
     grip.removeEventListener("pointerup", up);
     grip.removeEventListener("pointercancel", up);
+    if (w[i] === w0) { kwicWidths(table); kwicAlign(table); return; }   // a click, not a drag: nothing to keep
     store.set("cols." + table._kind, Object.fromEntries(table._cols.map((c, k) => [c.key, Math.round(w[k])])));
     kwicAlign(table);
   };

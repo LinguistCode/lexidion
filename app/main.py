@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import reading
-from .coding import CodingStore, DimensionLibrary
+from .coding import CoderClash, CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
 from .patient import Patient
@@ -565,6 +565,7 @@ def kwic_csv(r: KwicReq):
 
     def gen():
         buf = io.StringIO()
+        buf.write("\ufeff")             # Excel reads the file as UTF-8
         w = csv.writer(buf)
         if smp:
             w.writerow([f"# {sample_note(smp)} | query: {r.cql()} | subcorpus: {c.subcorpus_name(r.subcorpus)}"])
@@ -1283,29 +1284,28 @@ def coding_get(pid: str, corpus: str | None = None, ctx: int = 10):
 @app.put("/api/coding/{pid}")
 def coding_update(pid: str, r: CodingUpdate):
     st = _store(r.corpus)
-    pr = st.load(pid)
-    if r.name is not None and r.name.strip():
-        pr["name"] = r.name.strip()
-    rd = reading.is_reading(pr)
-    if r.dimensions is not None:
-        (reading.set_scheme if rd else lambda p, d: st.set_scheme(p, d))(pr, r.dimensions)
-    if not rd and r.sample_size is not None and r.sample_size != pr.get("sample_size"):
-        if r.sample_size and r.sample_size < len(pr["lines"]):
-            raise ValueError("A sample can only be enlarged (the lines already drawn stay)")
-        st.extend(pr, r.sample_size)
-    if r.add_coder:
-        (reading.add_coder if rd else st.add_coder)(pr, r.add_coder, r.copy_from)
-    if r.rename_coder:
-        old, new = r.rename_coder
-        new = new.strip()
-        if old not in pr["codes"] or not new or new in pr["codes"]:
-            raise ValueError("Cannot rename this coder")
-        pr["codes"] = {(new if k == old else k): v for k, v in pr["codes"].items()}
-    if r.delete_coder:
-        if len(pr["codes"]) <= 1:
-            raise ValueError("A project needs at least one coder")
-        pr["codes"].pop(r.delete_coder, None)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        if r.name is not None and r.name.strip():
+            pr["name"] = r.name.strip()
+        rd = reading.is_reading(pr)
+        if r.dimensions is not None:
+            (reading.set_scheme if rd else lambda p, d: st.set_scheme(p, d))(pr, r.dimensions)
+        if not rd and r.sample_size is not None and r.sample_size != pr.get("sample_size"):
+            if r.sample_size and r.sample_size < len(pr["lines"]):
+                raise ValueError("A sample can only be enlarged (the lines already drawn stay)")
+            st.extend(pr, r.sample_size)
+        if r.add_coder:
+            (reading.add_coder if rd else st.add_coder)(pr, r.add_coder, r.copy_from)
+        if r.rename_coder:
+            old, new = r.rename_coder
+            new = new.strip()
+            if old not in pr["codes"] or not new or new in pr["codes"]:
+                raise ValueError("Cannot rename this coder")
+            pr["codes"] = {(new if k == old else k): v for k, v in pr["codes"].items()}
+        if r.delete_coder:
+            if len(pr["codes"]) <= 1:
+                raise ValueError("A project needs at least one coder")
+            pr["codes"].pop(r.delete_coder, None)
     return {"ok": True, "summary": st.summary(pr), "dimensions": pr["dimensions"], "coders": list(pr["codes"])}
 
 
@@ -1320,11 +1320,10 @@ def coding_delete(pid: str, corpus: str | None = None):
 def coding_requery(pid: str, r: CodingRequery):
     """Change the query (and subcorpus, filter) of a project: the lines still drawn keep their codes."""
     st = _store(r.corpus)
-    pr = st.load(pid)
-    _kwic_only(pr)
-    res = st.requery(pr, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.query, r.qtype, r.sample_size, r.dry_run)
+    with nullcontext(st.load(pid)) if r.dry_run else st.edit(pid) as pr:
+        _kwic_only(pr)
+        res = st.requery(pr, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.query, r.qtype, r.sample_size, r.dry_run)
     if not r.dry_run:
-        st.save(pr)
         res["summary"] = st.summary(pr)
     return res
 
@@ -1332,10 +1331,9 @@ def coding_requery(pid: str, r: CodingRequery):
 @app.post("/api/coding/{pid}/line")
 def coding_line(pid: str, r: LineReq):
     st = _store(r.corpus)
-    pr = st.load(pid)
-    _kwic_only(pr)
-    st.set_removed(pr, r.line, r.removed)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        _kwic_only(pr)
+        st.set_removed(pr, r.line, r.removed)
     return {"summary": st.summary(pr)}
 
 
@@ -1360,10 +1358,9 @@ def coding_dimension_delete(name: str):
 @app.post("/api/coding/{pid}/code")
 def coding_code(pid: str, r: CodeReq):
     st = _store(r.corpus)
-    pr = st.load(pid)
-    _kwic_only(pr)
-    entry = st.set_code(pr, r.coder, r.line, r.dim, r.cat, r.note)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        _kwic_only(pr)
+        entry = st.set_code(pr, r.coder, r.line, r.dim, r.cat, r.note)
     return {"entry": entry}
 
 
@@ -1543,38 +1540,34 @@ def reading_doc(pid: str, k: int, coder: str, corpus: str | None = None):
 @app.post("/api/reading/{pid}/mark")
 def reading_add(pid: str, r: MarkReq):
     st = _store(r.corpus)
-    pr = st.load(pid)
     if r.doc is None or r.s is None or r.e is None:
         raise ValueError("A segment needs a document, a start and an end")
-    item = reading.add(st, pr, r.coder, r.what, r.doc, r.s, r.e, r.codes, r.note, r.color)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        item = reading.add(st, pr, r.coder, r.what, r.doc, r.s, r.e, r.codes, r.note, r.color)
     return item
 
 
 @app.put("/api/reading/{pid}/mark/{mid}")
 def reading_update(pid: str, mid: str, r: MarkReq):
     st = _store(r.corpus)
-    pr = st.load(pid)
-    item = reading.update(st, pr, r.coder, mid, r.codes, r.note, r.color, r.s, r.e, r.to_segment)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        item = reading.update(st, pr, r.coder, mid, r.codes, r.note, r.color, r.s, r.e, r.to_segment)
     return item
 
 
 @app.delete("/api/reading/{pid}/mark/{mid}")
 def reading_delete(pid: str, mid: str, coder: str, corpus: str | None = None):
     st = _store(corpus)
-    pr = st.load(pid)
-    reading.delete(pr, coder, mid)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        reading.delete(pr, coder, mid)
     return {"ok": True}
 
 
 @app.post("/api/reading/{pid}/done")
 def reading_done(pid: str, r: DoneReq):
     st = _store(r.corpus)
-    pr = st.load(pid)
-    reading.set_done(pr, r.coder, r.doc, r.done)
-    st.save(pr)
+    with st.edit(pid) as pr:
+        reading.set_done(pr, r.coder, r.doc, r.done)
     return {"summary": st.summary(pr)}
 
 
@@ -1587,13 +1580,24 @@ def coding_export_json(pid: str, corpus: str | None = None):
 
 
 @app.post("/api/coding/import")
-async def coding_import(corpus: str | None = None, file: UploadFile = File(...)):
+async def coding_import(corpus: str | None = None, coders: str | None = None, file: UploadFile = File(...)):
+    """coders: a JSON object, for the coders who already have other codes in the project (answer 409):
+    {coder: another name, the same name to replace the codes here, or "" to leave theirs out}."""
     st = _store(corpus)
+    try:
+        choice = json.loads(coders) if coders else {}
+    except json.JSONDecodeError:
+        choice = None
+    if not isinstance(choice, dict):
+        raise ValueError("Bad choice of coders")
     try:
         data = json.loads((await file.read()).decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("Not a JSON project file") from None
-    pr, how, bad = st.merge_import(data)
+    try:
+        pr, how, bad = st.merge_import(data, choice)
+    except CoderClash as ex:
+        raise HTTPException(409, {"message": str(ex), "coders": ex.coders}) from None
     return {"how": how, "id": pr["id"], "name": pr["name"], "mismatch": bad, "projects": st.list()}
 
 
