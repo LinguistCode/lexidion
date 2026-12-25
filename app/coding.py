@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from . import sampling, stats
+from .relocate import _retry
 
 _lock = threading.RLock()
 ID_RX = re.compile(r"^[a-z0-9]{6,16}$")
@@ -140,7 +141,7 @@ class CodingStore:
             proj["modified"] = time.strftime("%Y-%m-%d %H:%M")
             tmp = p.with_suffix(".tmp")
             tmp.write_text(json.dumps(proj, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(p)
+            _retry(lambda: tmp.replace(p))     # Windows: the file may be open in an antivirus or a sync client
 
     def list(self):
         out = []

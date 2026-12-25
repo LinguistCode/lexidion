@@ -205,7 +205,9 @@ class JobManager:
         self.counter = itertools.count(1)
         self.worker: threading.Thread | None = None
         self.closed = False
-        self.cleanup_leftovers()
+        # in the background: a folder on a cloud or network drive can block for minutes
+        self.cleanup = threading.Thread(target=self.cleanup_leftovers, name="cleanup", daemon=True)
+        self.cleanup.start()
 
     # -- housekeeping
     def corpora_dir(self) -> Path:
@@ -215,17 +217,29 @@ class JobManager:
         """Remove index.partial / index.old-* folders and deleted corpora left by a crash or a
         locked file."""
         shutil.rmtree(self.data_dir / TRASH, ignore_errors=True)
-        root = self.corpora_dir()
-        if not root.is_dir():
+        try:
+            dirs = [d for d in self.corpora_dir().iterdir() if d.is_dir()]
+        except OSError:                 # no corpora yet, or a drive that does not answer
             return
-        for d in root.iterdir():
-            if not d.is_dir():
-                continue
-            for sub in d.iterdir():
-                if sub.is_dir() and (sub.name == PARTIAL or sub.name.startswith("index.old-")):
-                    shutil.rmtree(sub, ignore_errors=True)
-            if not any(d.iterdir()):
-                d.rmdir()
+        for d in dirs:
+            try:
+                for sub in d.iterdir():
+                    if sub.is_dir() and (sub.name == PARTIAL or sub.name.startswith("index.old-")):
+                        shutil.rmtree(sub, ignore_errors=True)
+                if not any(d.iterdir()):
+                    d.rmdir()
+            except OSError as ex:       # unreadable: leave it alone, the Corpora page reports it
+                print(f"WARNING: leftovers not cleaned in {d}: {ex}", flush=True)
+
+    def clear_partial(self, partial: Path):
+        """Before a new job writes in `partial`: remove what an earlier one left there, once the
+        start-up cleaning, which would remove the new files too, is over."""
+        self.cleanup.join(10)
+        if self.cleanup.is_alive():
+            raise HTTPException(503, "The app is still checking the data folder, whose drive answers slowly. "
+                                     "Try again in a few minutes.")
+        if partial.exists():
+            shutil.rmtree(partial)
 
     # -- API
     def submit(self, kind: str, title: str, cmd: list[str], corpus: str | None = None,
@@ -682,7 +696,8 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
 
     def misplaced() -> list[dict]:
         # the desktop app's default data folder (app/desktop.py) is <config>/data
-        return find_misplaced(data_dir, config_dir / "data" if desktop else None)
+        unreadable = [Path(b["path"]) for b in registry.scan()[1].values()]
+        return find_misplaced(data_dir, config_dir / "data" if desktop else None, skip=unreadable)
 
     def status() -> dict:
         s = settings.load()
@@ -772,8 +787,15 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         return (["--pipeline", "treetagger", "--language", language, "--treetagger", s["treetagger"],
                  "--unitok", s["unitok"]], f"unitok + TreeTagger ({TEXT_LANGS[language]})")
 
+    def check_readable(cid: str):
+        b = registry.scan()[1].get(cid)
+        if b:                               # perhaps a corpus: never write over it
+            raise HTTPException(409, f"The folder {b['path']} exists but cannot be read ({b['error']}). "
+                                     "Choose another name.")
+
     def new_corpus_id(name: str) -> str:
         cid = slugify(name)
+        check_readable(cid)
         if (data_dir / "corpora" / cid / "index" / "meta.json").exists():
             raise HTTPException(409, {"message": f"A corpus with the folder name '{cid}' already exists. "
                                                  "Choose another name.", "exists": cid})
@@ -791,7 +813,9 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         cid = r.replace or slugify(name)
         if r.replace:
             corpus_dir(cid)                 # must exist and be changeable
-        elif (data_dir / "corpora" / cid / "index" / "meta.json").exists():
+        else:
+            check_readable(cid)
+        if not r.replace and (data_dir / "corpora" / cid / "index" / "meta.json").exists():
             raise HTTPException(409, {"message": f"A corpus with the folder name '{cid}' already exists. "
                                                  "Replace it, or choose another name.", "exists": cid})
         if cid in (jobs.busy_corpora()):
@@ -862,8 +886,7 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             cmd.append("--semantic-tags")
             if "--n-process" not in cmd:
                 cmd += ["--n-process", str(settings.load()["n_process"] or auto_processes())]
-        if partial.exists():
-            shutil.rmtree(partial)
+        jobs.clear_partial(partial)
         if urls:
             (partial / "sources").mkdir(parents=True)
             (partial / "sources" / "urls.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
@@ -884,8 +907,7 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             raise ValueError("Give the corpus a name")
         cid = new_corpus_id(name)
         partial = data_dir / "corpora" / cid / PARTIAL
-        if partial.exists():
-            shutil.rmtree(partial)
+        jobs.clear_partial(partial)
         cmd = [*python_cmd(), str(ROOT / "corpus_archive.py"), "import", str(src), "--output", str(partial),
                "--corpus-files", str(partial / ARCHIVE_EXTRAS), "--name", name]
         if not r.inverted_index:
@@ -949,8 +971,7 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         if r.annotation == "spacy":
             opts = ["--pipeline", "spacy", "--language", lang, *opts]
         partial = data_dir / "corpora" / cid / PARTIAL
-        if partial.exists():
-            shutil.rmtree(partial)
+        jobs.clear_partial(partial)
         cmd = [*python_cmd(), str(ROOT / "reannotate.py"), "--source", str(src), "--output", str(partial),
                "--name", name, *opts]
         if not r.inverted_index:

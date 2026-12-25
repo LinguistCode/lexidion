@@ -965,6 +965,12 @@
   <!-- ================================================================ CORPORA (management) -->
   <section class="page" id="page-corpora">
     <h1>Corpora</h1>
+    <div id="mg-unreadable" class="card pad mg-misplaced" hidden>
+      <h2>Folders that cannot be read</h2>
+      <p>The drive did not let the app read these folders, so their corpora are not listed. Nothing in them was changed. If they are on a cloud or network drive (Google Drive, OneDrive…), check that it is running and connected, then try again.</p>
+      <table class="data compact" id="mg-unreadable-table"></table>
+      <div class="row"><button type="button" class="btn primary" id="mg-unreadable-retry">Try again</button></div>
+    </div>
     <div id="mg-misplaced" class="card pad mg-misplaced" hidden>
       <h2>Corpora in the wrong place</h2>
       <p>The app looks for each corpus in <code id="mg-misplaced-where"></code>. These folders are somewhere else, so they are not listed yet. Moving them changes nothing in them.</p>

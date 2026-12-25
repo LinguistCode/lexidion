@@ -46,9 +46,9 @@ def _files(d: Path) -> list[Path]:
         return []
 
 
-def _scan(start: Path, max_depth: int) -> list[Path]:
+def _scan(start: Path, max_depth: int, skip: frozenset[Path] = frozenset()) -> list[Path]:
     """Corpus folders under `start` (not `start` itself), breadth first, without descending into a
-    corpus, a hidden folder or an index."""
+    corpus, a hidden folder, an index or a folder of `skip`."""
     found, queue, seen = [], [(start, 0)], 0
     while queue:
         d, depth = queue.pop(0)
@@ -60,7 +60,7 @@ def _scan(start: Path, max_depth: int) -> list[Path]:
             seen += 1
             if seen > MAX_DIRS:
                 return found
-            if c.name.startswith(".") or c.name in SKIP or c.name.startswith("index.old-"):
+            if c.name.startswith(".") or c.name in SKIP or c.name.startswith("index.old-") or c in skip:
                 continue
             if _is_corpus(c):
                 found.append(c)
@@ -76,13 +76,14 @@ def _corpus_name(d: Path) -> str:
         return d.name
 
 
-def find_misplaced(data_dir: Path, old_data_dir: Path | None = None) -> list[dict]:
+def find_misplaced(data_dir: Path, old_data_dir: Path | None = None, skip=()) -> list[dict]:
     """Corpus folders (and lexicon / reference-list folders next to them) that the app cannot see.
 
     - inside the data folder but not at corpora/<id> (a data folder moved into the new one, corpus
       folders put at its top level, a corpora folder inside corpora...);
     - in `old_data_dir` (the desktop app's default data folder) when another data folder is in use:
       corpora that were not moved at all.
+    `skip`: folders known to be unreadable, not looked into (each could block for minutes).
 
     Each item: kind ("corpus", "lexicons" or "reference"), path, name, target, and `blocked` (why it
     cannot be moved, or None)."""
@@ -108,7 +109,7 @@ def find_misplaced(data_dir: Path, old_data_dir: Path | None = None) -> list[dic
             roots.append(root)
 
     if data_dir.is_dir():
-        for d in _scan(data_dir, MAX_DEPTH):
+        for d in _scan(data_dir, MAX_DEPTH, frozenset(skip)):
             if _same(d.parent, corpora) or _same(d, data_dir):
                 continue                # in place (listed), or the legacy <data>/index
             add_corpus(d, "data")

@@ -366,7 +366,7 @@ def test_cleanup_of_leftovers(tmp_path):
         (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / p).write_text("")
     (tmp_path / "corpora" / "a" / "index").mkdir()
-    JobManager(tmp_path, lambda cid: None)
+    JobManager(tmp_path, lambda cid: None).cleanup.join(10)
     assert sorted(p.name for p in (tmp_path / "corpora").iterdir()) == ["a"]
     assert [p.name for p in (tmp_path / "corpora" / "a").iterdir()] == ["index"]
     assert not (tmp_path / ".trash").exists()

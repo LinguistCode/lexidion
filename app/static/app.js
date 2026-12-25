@@ -58,7 +58,7 @@ const store = {
   set(k, v) { try { localStorage.setItem("corpus." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 const S = {
-  info: null, page: "dash", corpus: null, corpora: [], collView: "table",
+  info: null, page: "dash", corpus: null, corpora: [], unreadable: [], collView: "table",
   q: store.get("q", { qtype: "simple", text: "", match_case: false, default_attr: "word" }),
   filter: null,
   view: store.get("view", { view: "kwic", show: "word", ctx: 10, pageSize: 50, sort: "none", sortAttr: "lc" }),
@@ -1829,11 +1829,12 @@ async function loadRefCorpusSubs() {
 async function loadCorpora() {
   const r = await api("/api/corpora");
   S.corpora = r.corpora;
+  S.unreadable = r.unreadable || [];     // folders the drive could not read (Corpora page)
   manualPdfButton(r.manual_pdf);
   const saved = store.get("corpus", null);
   S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
   $("#corpus-chip").classList.toggle("no-corpus", !r.corpora.length);
-  if (!r.corpora.length) $("#corpus-size").textContent = "no corpus yet";
+  if (!r.corpora.length) $("#corpus-size").textContent = S.unreadable.length ? "corpus not readable" : "no corpus yet";
   const opts = () => r.corpora.map(c => el("option", { value: c.id }, c.name));
   $("#corpus").replaceChildren(...opts());
   $("#corpus").value = S.corpus;
@@ -2285,6 +2286,8 @@ function init() {
       fillForm();
     }
     setPage(location.hash.slice(1) || "dash", false);
+    const lost = S.unreadable.find(u => u.id && u.id === store.get("corpus", null));
+    if (lost) showError(`The corpus “${lost.id}” cannot be read at the moment (${lost.error}). See the Corpora page.`);
   }).catch(e => { showError(e.message); setPage("corpora", false); });
 }
 init();

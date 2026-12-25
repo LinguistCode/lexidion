@@ -14,6 +14,18 @@ Microsoft restores the window.
 `%LOCALAPPDATA%\Lexidion\logs\app.log` (it records the error), and send it with a description
 of the problem if you report it.
 
+**A corpus is missing, and the Corpora page says that its folder cannot be read.** The drive refused
+to give access to the folder, or did not answer within a few seconds; the other corpora still work, and
+nothing in the folder was changed. This happens mostly when the data folder is on a cloud or
+network drive (Google Drive, OneDrive, a file server). Check that the drive is running and connected,
+open the folder in Windows Explorer, then click **Try again**. If it happens often, keep the data
+folder on a local disk (see [Where your data is kept](installation.md#where-your-data-is-kept)) and use
+the cloud drive for [corpus archives](exporting.md) instead.
+
+**The app says that the data folder cannot be opened.** Its drive is missing. The app starts with
+its default data folder for this time only; connect the drive and restart the app to find your
+corpora again.
+
 **The update does not download or does not install.** **Could not reach GitHub** means that
 this computer cannot reach `api.github.com` (no connection, or a proxy or firewall that blocks
 it): download the installer from the
