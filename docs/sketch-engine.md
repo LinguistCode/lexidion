@@ -53,7 +53,7 @@ Observed in two exports (English, French), 2026-12-15:
   `de+le-i`). The columns and the lempos suffix are detected automatically. `--columns`
   overrides the detection, for example `--columns word,lemma,tag`.
 - **Structures.**
-  - `<doc>` is the document unit. Its attributes become metadata.
+  - `<doc>` is the document unit (`<text>` if the file has no `<doc>`). Its attributes become metadata.
   - `<archive_file>`: SkE puts one inside `<doc>` for each file of an uploaded `.zip`. In that
     case each `<archive_file>` is a document, and the outer attributes are kept with a `doc.`
     prefix.

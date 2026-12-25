@@ -22,6 +22,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from annotation import textio
+
 from . import reading, reflist, subcorpora
 from .coding import CoderClash, CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
@@ -335,7 +337,6 @@ class KwReq(BaseModel):
     ref_id: str | None = None    # subcorpus (of this corpus, or of ref_corpus)
     ref_corpus: str | None = None
     ref_list: str | None = None
-    ref_lowercase: bool = True
     attr: str = "lc"
     unit: str = "nopunctnum"     # which tokens are counted: tokens | words | nopunctnum | alpha
     min_freq: int = Field(5, ge=0)
@@ -427,7 +428,7 @@ class MatrixReq(BaseModel):
 class TimeReq(Q):
     time_attr: str | None = None
     granularity: str = "year"     # year | quarter | month (for a date attribute)
-    bin_size: int = Field(1, ge=1, le=100)
+    bin_size: float = Field(1, gt=0, le=100)
     band_attr: str | None = None
     band_subcorpora: list[str] | None = None
     frac: float = Field(0.5, gt=0.05, le=1)
@@ -787,6 +788,7 @@ def wordlist_csv(r: WordlistReq):
 
     def gen():
         buf = io.StringIO()
+        buf.write("\ufeff")             # Excel reads the file as UTF-8
         w = csv.writer(buf)
         w.writerow([note])
         w.writerow(["item", "frequency", "per_million", "range", "range_pct", "dp", "dp_norm", "sd_per_million",
@@ -1173,10 +1175,7 @@ def lexicons():
 @app.post("/api/lexicons/upload")
 async def lexicon_upload(file: UploadFile = File(...), name: str = ""):
     raw = await file.read()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1")
+    text = textio.decode(raw)[0]
     lex = LEX.create_from_text(name, text, Path(file.filename or "lexicon.txt").name)
     return {"id": lex["id"], "lexicons": LEX.list(), "skipped": lex.get("skipped_multiword", 0)}
 
@@ -1276,7 +1275,7 @@ class AnalysisReq(BaseModel):
     by: str | None = None            # attr:<name> | dim:<id> | time attribute
     coder2: str | None = None
     granularity: str = "year"
-    bin_size: int = Field(1, ge=1, le=100)
+    bin_size: float = Field(1, gt=0, le=100)
     n_sim: int = Field(10000, ge=0, le=100000)
 
 

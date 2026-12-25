@@ -18,7 +18,6 @@ desktop app); a NAS deployment keeps its read-only behaviour. They also require 
 from __future__ import annotations
 
 import collections
-import csv
 import importlib.util
 import itertools
 import json
@@ -574,6 +573,7 @@ def vertical_paths(path: Path) -> list[Path]:
 
 
 def inspect_vertical(path: Path) -> dict:
+    from annotation.textio import LABELS, file_encoding
     from annotation.vertical import language_of, parse_columns, sniff
     paths = vertical_paths(path)
     if not paths:
@@ -582,18 +582,17 @@ def inspect_vertical(path: Path) -> dict:
     top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:12]
     return {"files": len(paths), "bytes": sum(p.stat().st_size for p in paths),
             "columns": parse_columns(None, sn), "tagset": sn["tagset"], "language": language_of(sn["tagset"]),
-            "top_tags": top, "escaped": sn["escaped"]}
+            "top_tags": top, "escaped": sn["escaped"], "doc_struct": sn["doc_struct"], "structs": sn["structs"],
+            "encodings": sorted({LABELS[file_encoding(p)] for p in paths} - {"UTF-8"})}
 
 
 def inspect_csv(path: Path) -> dict:
     if not path.is_file():
         raise ValueError(f"File not found: {path}")
-    with open(path, newline="", encoding="utf-8-sig") as f:
-        reader = csv.reader(f)
-        header = next(reader, [])
-        n = sum(1 for _ in reader)
-    header = [h.strip() for h in header]
-    return {"columns": header, "rows": n, "has_file": "file" in header}
+    from annotation.textio import LABELS, read_metadata_rows
+    t = read_metadata_rows(path)
+    return {"columns": t["columns"], "rows": len(t["rows"]), "has_file": "file" in t["columns"],
+            "encoding": LABELS[t["encoding"]], "delimiter": {"\t": "tab", ";": "semicolon", ",": "comma"}[t["delimiter"]]}
 
 
 # ---------------------------------------------------------------------------------- models

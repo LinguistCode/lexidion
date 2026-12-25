@@ -144,6 +144,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="moore2026"></a>Moore, Andrew, Paul Rayson, Dawn Archer, Tim Czerniak, Dawn Knight, Daisy Monika Lal, Gearóid Ó Donnchadha, Mícheál J. Ó Meachair, Scott Piao, Elaine Uí Dhonnchadha, Johanna Vuorinen, Yan Yabo & Xiaobin Yang. 2026. Creating a hybrid rule and neural network based semantic tagger using silver standard data: The PyMUSAS framework for multilingual semantic annotation. In *Proceedings of the Fifteenth Language Resources and Evaluation Conference (LREC 2026)*, 11822–11833. Palma de Mallorca: European Language Resources Association. https://doi.org/10.63317/4ngkupgnrbgc
 
+<a id="mullner2011"></a>Müllner, Daniel. 2011. Modern hierarchical, agglomerative clustering algorithms. arXiv preprint arXiv:1109.2378. <https://arxiv.org/abs/1109.2378>
+
 <a id="nenadic2007"></a>Nenadić, Oleg & Michael Greenacre. 2007. Correspondence analysis in R, with two- and three-dimensional graphics: The ca package. *Journal of Statistical Software* 20(3). 1–13.
 
 <a id="padro2012"></a>Padró, Lluís & Evgeny Stanilovsky. 2012. FreeLing 3.0: Towards wider multilinguality. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)*, 2473–2479. Istanbul: European Language Resources Association.

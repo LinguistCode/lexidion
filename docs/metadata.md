@@ -18,7 +18,7 @@ nested in larger units (chapters in works, works in authors).
 **File-name dates.** A year is any number 1000–2099 that is not glued to a preceding letter or
 digit (`Balzac_1835.txt` → 1835; `ch2003.txt` → nothing). A full date is a year followed by a
 month and a day (`1862-04-03`, `1862_04_03`, `18620403`) that exists in the calendar.
-`--no-filename-dates` turns this off. A `date` from the CSV or the vertical file in the form
+`--no-filename-dates` turns this off. The `id` of a vertical file is not read this way when it is only digits. A `date` from the CSV or the vertical file in the form
 YYYY, YYYY-MM or YYYY-MM-DD sets `year`.
 
 **`--doc-struct`.** In `<doc author="Hugo" title="Les Misérables"> <chapter n="1"> … </chapter> … </doc>`,
@@ -54,7 +54,7 @@ documents left out is shown.
 
 ## 3. Time periods
 
-A period is a bin of `b` years (dates) or `b` units (numbers). Bins start at
+A period is a bin of `b` years (dates) or `b` units (numbers; `b` may be below 1, e.g. 0.1). Bins start at
 `origin + k·b`, with `origin = 0` by default, so that 10-year bins are 1850–1859, 1860–1869…
 The `bin_origin` of an attribute in `schema.json` moves them: the presidential demo corpus
 sets 2001, so that 4-year bins are 2001–2004, 2005–2008 (terms of office), as before this

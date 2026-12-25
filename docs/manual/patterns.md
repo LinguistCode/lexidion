@@ -75,8 +75,8 @@ table crosses the groups ($r$ rows) with the patterns shown ($c$ columns; patter
 frequency are left out, all parts of speech together). With $O_{ij}$ the counts, $R_i$, $C_j$ the
 margins and $n$ the total, $E_{ij} = R_i C_j / n$ and
 
-With *chosen subcorpora…*, the subcorpora must not share documents (each use of the lemma must fall
-in one row of the table); uses in documents outside the ticked subcorpora are counted in the
+The test needs each use of the lemma in one group only. When the *chosen subcorpora* share documents, the
+group columns are given without the test and without coloured cells, and a card says so. Uses in documents outside the ticked subcorpora are counted in the
 frequencies but left out of the test, and the card **Outside the subcorpora** gives their number.
 
 $$\chi^2 = \sum_{i,j}\frac{(O_{ij}-E_{ij})^2}{E_{ij}}, \quad df = (r-1)(c-1), \qquad V = \sqrt{\frac{\chi^2}{n\,(\min(r,c)-1)}}$$

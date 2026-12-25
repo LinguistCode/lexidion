@@ -80,8 +80,9 @@ error. Common causes: the folder contains no `.txt` files; a metadata CSV has no
 its file names do not match; the spaCy model for the language is missing (French needs the French
 model); TreeTagger or unitok is not set up ([TreeTagger and unitok](corpora.md#treetagger-and-unitok)).
 
-**Some texts look garbled.** The files are not in UTF-8. Convert them (most editors offer *Save as ›
-UTF-8*) and rebuild.
+**Some texts look garbled.** The files are in an old encoding other than Windows-1252. **Corpus info** lists
+the files that were not in UTF-8 and how they were read ([Encodings](corpora.md#encodings)). Convert them (most
+editors offer *Save as › UTF-8*) and rebuild.
 
 **Metadata attributes have the wrong type** (a year treated as a category, a date not recognised).
 Correct the type in **Corpus info › Metadata** ([The metadata settings](metadata.md#the-metadata-settings)).

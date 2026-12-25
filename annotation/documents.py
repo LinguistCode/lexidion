@@ -2,7 +2,7 @@
 """The text of a document file, as a list of paragraphs, for build_corpus.py.
 
 Formats
-  .txt          UTF-8 (a byte-order mark is removed); one paragraph per non-empty line.
+  .txt          UTF-8, UTF-16 or Windows-1252 (see textio.py); one paragraph per non-empty line.
   .docx         Word: the paragraphs of the main text, tables included (one paragraph per cell
                 paragraph), in document order. Headers, footers, footnotes, comments and deleted
                 text (tracked changes) are left out; a line break inside a paragraph starts a new one.
@@ -27,6 +27,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
 
+from .textio import LABELS, decode
+
 SUFFIXES = (".txt", ".docx", ".pptx", ".xlsx", ".pdf", ".html", ".htm")
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -45,13 +47,16 @@ def document_files(folder: Path) -> list[Path]:
                   if p.is_file() and p.suffix.lower() in SUFFIXES and not p.name.startswith("~$"))
 
 
-def paragraphs(path: Path) -> list[str]:
+def paragraphs(path: Path, encodings: dict | None = None) -> list[str]:
     """The non-empty paragraphs of a document. A .txt file gives its non-empty lines, stripped and
     otherwise unchanged (as before other formats were read: an index of .txt files must not change);
-    the other formats have whitespace runs collapsed to one space and soft hyphens removed."""
+    the other formats have whitespace runs collapsed to one space and soft hyphens removed.
+    encodings: receives {path: encoding} for a text file or web page not read as UTF-8 (annotation/textio.py)."""
     ext = Path(path).suffix.lower()
     if ext == ".txt":
-        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        text, enc = decode(Path(path).read_bytes())
+        if enc != "utf-8" and encodings is not None:
+            encodings[str(path)] = enc
         return [ln.strip() for ln in text.splitlines() if ln.strip()]
     if ext == ".docx":
         raw = _docx(path)
@@ -63,7 +68,10 @@ def paragraphs(path: Path) -> list[str]:
         raw = _pdf(path)
     elif ext in (".html", ".htm"):
         from .web import html_text
-        raw = html_text(Path(path).read_bytes())["paragraphs"]
+        page = html_text(Path(path).read_bytes())
+        raw = page["paragraphs"]
+        if page["guessed"] and encodings is not None:
+            encodings[str(path)] = page["guessed"]
     else:
         raise ValueError(f"Unsupported file type: {path}")
     return [p for p in (clean(x) for x in raw) if p]
@@ -250,15 +258,6 @@ DELIMITERS = ("\t", ";", ",")
 _WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
 
 
-def _decode(raw: bytes) -> tuple[str, str]:
-    """UTF-8 (with or without a byte-order mark), else Windows-1252 (Excel's "CSV" on Western
-    European Windows)."""
-    try:
-        return raw.decode("utf-8-sig"), "utf-8"
-    except UnicodeDecodeError:
-        return raw.decode("cp1252", errors="replace"), "cp1252"
-
-
 def _sniff(text: str) -> str:
     """The delimiter among tab, ; and , that splits the first rows into the same number of fields
     as the header, with the most fields (quotes and line breaks inside quoted cells respected)."""
@@ -297,7 +296,7 @@ def _parse_table(path: Path) -> dict:
     path = Path(path)
     if not path.is_file():
         raise ValueError(f"File not found: {path}")
-    text, encoding = _decode(path.read_bytes())
+    text, encoding = decode(path.read_bytes())
     if not text.strip():
         raise ValueError(f"{path.name} is empty")
     delimiter = "\t" if path.suffix.lower() in (".tsv", ".tab") else _sniff(text)
@@ -353,7 +352,7 @@ def inspect_table(path: Path) -> dict:
     text, ident = _guess_columns(t["columns"], t["rows"])
     j = t["columns"].index(text)
     return {"columns": t["columns"], "rows": len(t["rows"]), "empty_rows": t["empty_rows"],
-            "encoding": t["encoding"], "delimiter": {"\t": "tab", ";": "semicolon", ",": "comma"}[t["delimiter"]],
+            "encoding": LABELS[t["encoding"]], "delimiter": {"\t": "tab", ";": "semicolon", ",": "comma"}[t["delimiter"]],
             "text_column": text, "id_column": ident,
             "empty_texts": sum(1 for r in t["rows"] if not r[j].strip())}
 

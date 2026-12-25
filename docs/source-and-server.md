@@ -57,13 +57,13 @@ An index built before this version (`data/index`) still appears, as "… (old in
 
 ## 1. Prepare the files (laptop)
 
-One `.txt` file per document (speech, chapter, letter, article…), UTF-8. Metadata can come from three places, combined:
+One `.txt` file per document (speech, chapter, letter, article…), preferably in UTF-8 (UTF-16 and Windows-1252 are recognised and reported). Metadata can come from three places, combined:
 
 | Source | Becomes |
 |---|---|
 | sub-folder names, e.g. `corpus/hugo/miserables/ch01.txt` | attributes named with `--folder-attr` (e.g. `author,work`) |
 | a date in the file name, e.g. `1862-04-03_preface.txt`, `20090120.txt` or `Balzac_1835.txt` | `date` and `year` (or just `year` if only a year is present; years 1000–2099 not glued to a letter, so `ch2003` is not a year; `--no-filename-dates` turns this off) |
-| optional CSV, `--metadata metadata.csv` | any columns; needs a `file` column (file name, with or without `.txt`) |
+| optional CSV, `--metadata metadata.csv` | any columns; needs a `file` column (file name, with or without `.txt`); separated by commas, semicolons or tabs |
 
 Example `metadata.csv`:
 
@@ -235,7 +235,7 @@ A box plot shows the frequencies per unit. With fewer than 20 units in a group t
 
 **ARF** (average reduced frequency; Savický & Hlaváčová 2002) appears in Frequency (summary card, and per form in "word forms"/"lemmas" lists) and in Keywords (ARF in the focus corpus). The searched documents are treated as one continuous text of N tokens (in the chosen per-million unit); with f occurrences, v = N/f and ARF = (1/v) Σ min(dᵢ, v), where dᵢ is the distance to the previous occurrence (the first one wraps round from the end). ARF = f when the occurrences are evenly spread and approaches 1 when they all occur together; it is the frequency measure Sketch Engine shows as ARF. Since the documents are concatenated, the order of the documents matters (here: index order, i.e. folder and file name order).
 
-**Reference lists** (`data/reference/`, or *Upload…* in the Keywords tab): a CSV or TSV with the item in the first column and its frequency in a later column; header lines and lines without a number are ignored. Add a line `#total,<size>` to set the reference corpus size; otherwise the sum of the frequencies is used. Items are lowercased when matched against `lc` or `lemma` items.
+**Reference lists** (`data/reference/`, or *Upload…* in the Keywords tab): a CSV or TSV with the item in the first column and its frequency in a later column; header lines and lines without a number are ignored. Add a line `#total,<size>` to set the reference corpus size; otherwise the sum of the frequencies is used. Items are lowercased when matched against `lc` items, and matched as written otherwise.
 
 ## Note on comparability with Sketch Engine
 

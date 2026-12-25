@@ -213,7 +213,7 @@ def test_word_list_and_key_ngrams(client):
     body = {"n": 2, "min_freq": 3, "item_regex": "the .*"}
     total = ok(client.post("/api/wordlist", json=body))["total"]
     text = ok(client.post("/api/wordlist.csv", json=body))
-    lines = list(csv.reader(io.StringIO(text)))
+    lines = list(csv.reader(io.StringIO(text.removeprefix("\ufeff"))))
     assert lines[0][0].startswith("# Random corpus | subcorpus: Whole corpus | 2-grams of lc")
     assert lines[1][:3] == ["item", "frequency", "per_million"] and len(lines) == total + 2
     assert all(row[0].startswith("the ") and int(row[1]) >= 3 for row in lines[2:])
