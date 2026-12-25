@@ -69,8 +69,8 @@ def test_passages_sent_together_are_all_saved(client, slow_load):
     assert sorted(x["s"] for x in segs) == [j["s"] for j in jobs]
 
 
-def _import(client, data):
-    return client.post("/api/coding/import", files={"file": ("p.json", json.dumps(data).encode())})
+def _import(client, data, **coders):
+    return client.post("/api/coding/import", params={"coders": json.dumps(coders)}, files={"file": ("p.json", json.dumps(data).encode())})
 
 
 def test_import_of_a_copy_made_before_the_sample_was_enlarged(client):
@@ -122,3 +122,70 @@ def test_saved_dimensions_are_not_replaced_when_they_cannot_be_read(tmp_path):
     with pytest.raises(ValueError):
         lib.save("Agent", ["c", "d"])
     assert lib.path.read_text(encoding="utf-8") == good[:20]
+
+
+def test_import_of_other_codes_by_the_same_coder(client):
+    pid, pr = _project(client)
+    d = pr["dimensions"][0]
+    a, b = (c["id"] for c in d["categories"])
+
+    def now():
+        return client.get(f"/api/coding/{pid}").json()["codes"]
+
+    def code(line, cat):
+        client.post(f"/api/coding/{pid}/code", json={"coder": "A", "line": line, "dim": d["id"], "cat": cat})
+    code(0, a)
+    copy = client.get(f"/api/coding/{pid}/project.json").json()
+    code(1, a)
+    mine = now()["A"]
+    copy["codes"]["B"] = {"0": {d["id"]: b}}
+    r = _import(client, copy)                            # the copy has nothing new for A: kept as here
+    assert r.status_code == 200 and now() == {"A": mine, "B": copy["codes"]["B"]}
+    copy["codes"]["A"] = theirs = {"0": {d["id"]: b}}
+    r = _import(client, copy)
+    assert r.status_code == 409 and r.json()["detail"]["coders"] == ["A"] and now()["A"] == mine
+    assert _import(client, copy, A="B").status_code == 200 and now() == {"A": mine, "B": theirs}   # the same codes as B's
+    copy["codes"]["A"] = theirs = {"5": {d["id"]: b}}
+    assert _import(client, copy, A="B").status_code == 409 and len(now()) == 2
+    assert _import(client, copy, A="").status_code == 200 and now()["A"] == mine
+    assert _import(client, copy, A="A2").status_code == 200 and now()["A2"] == theirs and now()["A"] == mine
+    assert _import(client, copy, A="A").status_code == 200 and now()["A"] == theirs
+
+
+def test_import_of_other_passages_by_the_same_coder(client):
+    pid = client.post("/api/reading", json={"name": "r", "dimensions": DIMS}).json()["id"]
+    doc = client.get(f"/api/reading/{pid}/doc/0", params={"coder": "A"}).json()
+
+    def mark(k):
+        client.post(f"/api/reading/{pid}/mark", json={"coder": "A", "doc": doc["doc"], "s": doc["start"] + k, "e": doc["start"] + k + 2})
+    mark(0)
+    copy = client.get(f"/api/coding/{pid}/project.json").json()
+    mark(3)
+    mine = client.get(f"/api/coding/{pid}").json()["codes"]["A"]
+    assert _import(client, copy).status_code == 200
+    assert client.get(f"/api/coding/{pid}").json()["codes"]["A"] == mine
+    copy["codes"]["A"]["segments"][0]["note"] = "changed"
+    assert _import(client, copy).status_code == 409
+    assert _import(client, copy, A="B").status_code == 200
+    codes = client.get(f"/api/coding/{pid}").json()["codes"]
+    assert codes["A"] == mine and codes["B"]["segments"][0]["note"] == "changed"
+
+
+def test_overview_counts_the_lines_passed_over(client):
+    pid, pr = _project(client)
+    d = pr["dimensions"][0]
+
+    def skipped():
+        r = client.post(f"/api/coding/{pid}/analysis", json={"coder": "A", "kind": "summary"}).json()
+        return [x["skipped"] for x in r["dims"]]
+    assert skipped() == [0, 0]
+    for i in (0, 1, 4):
+        client.post(f"/api/coding/{pid}/code", json={"coder": "A", "line": i, "dim": d["id"], "cat": d["categories"][0]["id"]})
+    assert skipped() == [2, 0]
+    client.post(f"/api/coding/{pid}/line", json={"line": 2, "removed": True})     # removed: not passed over
+    assert skipped() == [1, 0]
+
+
+def test_concordance_csv_opens_in_excel_with_its_accents(client):
+    r = client.post("/api/kwic.csv", json={"query": "fear"})
+    assert r.content.startswith(b"\xef\xbb\xbfline,") and r.content.count(b"\xef\xbb\xbf") == 1

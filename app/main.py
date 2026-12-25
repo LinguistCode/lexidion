@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import reading, reflist, subcorpora
-from .coding import CodingStore, DimensionLibrary
+from .coding import CoderClash, CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
 from .patient import Patient
@@ -575,6 +575,7 @@ def kwic_csv(r: KwicReq):
 
     def gen():
         buf = io.StringIO()
+        buf.write("\ufeff")             # Excel reads the file as UTF-8
         w = csv.writer(buf)
         if smp:
             query = " ".join(r.cql().splitlines())       # the note stays on one line
@@ -1615,13 +1616,24 @@ def coding_export_json(pid: str, corpus: str | None = None):
 
 
 @app.post("/api/coding/import")
-async def coding_import(corpus: str | None = None, file: UploadFile = File(...)):
+async def coding_import(corpus: str | None = None, coders: str | None = None, file: UploadFile = File(...)):
+    """coders: a JSON object, for the coders who already have other codes in the project (answer 409):
+    {coder: another name, the same name to replace the codes here, or "" to leave theirs out}."""
     st = _store(corpus)
+    try:
+        choice = json.loads(coders) if coders else {}
+    except json.JSONDecodeError:
+        choice = None
+    if not isinstance(choice, dict):
+        raise ValueError("Bad choice of coders")
     try:
         data = json.loads((await file.read()).decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("Not a JSON project file") from None
-    pr, how, bad = st.merge_import(data)
+    try:
+        pr, how, bad = st.merge_import(data, choice)
+    except CoderClash as ex:
+        raise HTTPException(409, {"message": str(ex), "coders": ex.coders}) from None
     return {"how": how, "id": pr["id"], "name": pr["name"], "mismatch": bad, "projects": st.list()}
 
 

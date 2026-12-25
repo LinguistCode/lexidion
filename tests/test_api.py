@@ -179,7 +179,7 @@ def test_cochran_sample_endpoints(client):
     k = ok(client.post("/api/kwic", json={**Q, "sample": {"seed": 5, "cochran": {"margin": 0.1}}}))
     assert k["total"] == size["n"] and k["sample"]["cochran"]["n"] == size["n"]
     text = ok(client.post("/api/kwic.csv", json={**Q, "sample": {"seed": 5, "cochran": {"margin": 0.1}}}))
-    first, header, *rows = list(csv.reader(io.StringIO(text)))
+    first, header, *rows = list(csv.reader(io.StringIO(text.removeprefix("\ufeff"))))
     first = first[0]
     assert first.startswith("# random sample") and "Cochran (1977)" in first and "seed 5" in first
     assert "node" in header and len(rows) == size["n"]

@@ -15,6 +15,7 @@ const cq = () => "?corpus=" + enc(S.corpus);
 // were made: keys can be typed faster than a slow disk saves. Whatever reads the project from the
 // server (opening it, analyses, exports) first waits for the changes being saved (cdSaved).
 function cdSave(fn) {
+  CD.changes = (CD.changes || 0) + 1;
   CD.queue = (CD.queue || Promise.resolve()).then(fn).catch(e => showError(e.message));
   return CD.queue;
 }
@@ -48,10 +49,19 @@ async function openProject(pid, keep) {
   const seq = CD.seq = (CD.seq || 0) + 1;
   // the scheme form edits the project that was open: it must not be saved into another one
   if (CD.editing && CD.proj?.id !== pid) { $("#cd-form").hidden = true; CD.requery = null; }
-  await cdSaved();
-  let proj;
+  // everything is read before the page changes: a key typed meanwhile still goes to the lines shown,
+  // and the project is then read again, with that change
+  let proj, passages, changes;
   try {
-    proj = await api(`/api/coding/${pid}${cq()}&ctx=${CD.ctx}`);
+    do {
+      changes = CD.changes;
+      await cdSaved();
+      proj = await api(`/api/coding/${pid}${cq()}&ctx=${CD.ctx}`);
+      passages = {};
+      if (proj.kind !== "reading") {
+        try { passages = (await api(`/api/coding/${pid}/reading-passages${cq()}`)).lines; } catch (e) { /* the lines are shown without them */ }
+      }
+    } while (seq === CD.seq && changes !== CD.changes);
   } catch (e) { if (seq === CD.seq) showError(e.message); return; }
   if (seq !== CD.seq) return;            // another project was chosen meanwhile
   keep = keep && CD.proj?.id === pid;
@@ -76,10 +86,6 @@ async function openProject(pid, keep) {
   buildFilterOptions();
   buildAnalysisOptions();
   renderInfo();
-  CD.passages = {};
-  let passages = {};
-  try { passages = (await api(`/api/coding/${P.id}/reading-passages${cq()}`)).lines; } catch (e) { /* the lines are shown without them */ }
-  if (CD.proj !== P) return;
   CD.passages = passages;
   $("#cd-sugg-l").hidden = !Object.keys(CD.passages).length;
   renderLines(keep);
@@ -680,6 +686,8 @@ function renderSummary(res) {
   if (allFull) notes.push(el("p", {}, "Every hit of the query is coded: these are exact counts, not estimates."));
   else if (exact.length) notes.push(el("p", {}, `Every hit of the query is coded on ${exact.map(d => d.name).join(", ")}: exact counts, not estimates.`));
   if (!allFull && !capped) notes.push(el("p", {}, "The confidence intervals (Wilson 1927) treat the lines as a simple random sample of the hits. Lines from the same document are not fully independent, so the intervals are somewhat too narrow when a few documents contribute many lines (use Max. lines per document to limit this)."));
+  for (const d of res.dims.filter(x => x.skipped)) notes.push(el("p", { class: "warn-note" }, el("b", {}, `${d.name}: the coded lines may not be a random sample. `),
+    `${fmtInt(d.skipped)} ${d.skipped === 1 ? "line without a code comes" : "lines without a code come"} before the last coded line in the random order of the sample. The percentages, their intervals and the estimates assume that the coded lines are a random part of the sample: they can be biased if lines were coded in corpus order, or passed over because they were hard to code. Code these lines (Show → not fully coded, in the sample's order) to remove the doubt.`));
   if (res.notes) notes.push(el("p", {}, `${res.notes} lines have a note (Show → with a note).`));
   $("#ca-notes").replaceChildren(...notes);
 }
@@ -834,6 +842,28 @@ async function codingNewFrom(cql, name) {
   if (name) $("#cd-name").value = name;
 }
 
+// Import a project file. For a coder who already has other codes in the project here, ask what to do
+// with those of the file (the proposed name keeps both). Returns null if the import is given up.
+async function importProject(file) {
+  const choice = {};
+  await cdSaved();
+  for (;;) {
+    const fd = new FormData(); fd.append("file", file);
+    try {
+      return await api(`/api/coding/import${cq()}&coders=${enc(JSON.stringify(choice))}`, fd);
+    } catch (e) {
+      if (e.status !== 409 || !e.detail?.coders) throw e;
+      for (const c of e.detail.coders) {
+        const tried = choice[c] !== undefined ? `The name “${choice[c]}” is taken too. ` : "";
+        const name = prompt(`${tried}Coder “${c}” has different codes in this project and in the file.\n\n`
+          + `Name for the codes of the file:\n- another name keeps both;\n- “${c}” replaces the codes here (they are lost);\n- empty leaves the codes of the file out.`, `${c} (imported)`);
+        if (name === null) return null;
+        choice[c] = name.trim();
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ wiring
 (function initCoding() {
   if (!$("#page-code")) return;
@@ -866,12 +896,19 @@ async function codingNewFrom(cql, name) {
   });
   for (const [btn, file] of [["#cd-csv", "export.csv"], ["#cd-xlsx", "export.xlsx"], ["#cd-json", "project.json"]])
     $(btn).addEventListener("click", async () => { await cdSaved(); if (CD.proj) location.href = `/api/coding/${CD.proj.id}/${file}${cq()}`; });
+  // a menu or a box of the page used with the mouse gives the keyboard back to the lines
+  // (reached with Tab, it keeps the focus: the arrows then go through its options)
+  const ctl = "select, input[type=checkbox]";
+  let byMouse = null;
+  $("#page-code").addEventListener("pointerdown", e => { byMouse = e.target.closest(ctl) || e.target.closest("label")?.querySelector(ctl) || null; });
+  document.addEventListener("keydown", e => { if (e.key === "Tab") byMouse = null; }, true);
+  $("#page-code").addEventListener("change", e => { if (e.target === byMouse && !e.target.closest("#cd-form")) { byMouse = null; e.target.blur(); } });
   $("#cd-import").addEventListener("change", async e => {
     const f = e.target.files[0];
     if (!f) return;
-    const fd = new FormData(); fd.append("file", f);
     try {
-      const r = await api(`/api/coding/import${cq()}`, fd);
+      const r = await importProject(f);
+      if (!r) { e.target.value = ""; return; }
       await loadProjects(r.id);
       if (r.mismatch) showError(`Imported, but ${r.mismatch} lines do not match this corpus index (was the project made on another corpus or index?).`);
     } catch (err) { showError(err.message); }

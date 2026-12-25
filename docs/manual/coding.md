@@ -129,8 +129,11 @@ Click **+ coder** to add a coder; the menu **Coder** chooses who is coding. Each
 kept separately. To code on another computer, export the project with **Project** (a `.json` file),
 send it, and have the second coder **Import** it, code, and export it again; importing it back merges
 that coder's codes into the original project (same project and lines; the sample may have been
-enlarged in one of the two copies). A project file with a
-coder of the same name replaces that coder's codes.
+enlarged in one of the two copies). When a coder has different codes in the project and in the file
+(for instance because both of you kept the default name *A*), the app asks what to do with those of
+the file: give another name to keep both, keep the name to replace the codes of the project, or leave
+the name empty to leave them out. If one copy only has more codes than the other, the fuller one is
+kept without a question.
 
 ## Analyses
 
@@ -152,6 +155,12 @@ and coded on the dimension, the counts are exact and no estimate is shown; with 
 random sample of the hits and no estimate is given. When lines were removed from the sample by hand,
 the counts and percentages describe the lines kept, and no estimate for all the hits is given
 either: the hits also contain lines like the removed ones, in an unknown number.
+
+These figures assume that the coded lines are themselves a random part of the sample. This holds when
+the lines are coded in the order of the sample, even if you stop before the end: the first $m$ lines
+of a random order are a simple random sample. It does not hold when coding stops midway in corpus
+order, or when hard lines are passed over. The Overview warns when lines without a code come before the
+last coded line in the order of the sample.
 
 ### Category × document attribute, Category × category
 
