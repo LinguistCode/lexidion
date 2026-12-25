@@ -195,8 +195,12 @@ was `A13.3` Degree: Boosters, because the relative pronoun *that* was tagged `A1
   tokens in the **Count** unit, including items that do not occur in the focus. Both corpora should
   be annotated in the same way (same tokeniser and lemmatiser): see
   [Comparing annotations](corpora.md#comparing-two-annotations).
-- **Imported frequency list**: a `.csv`, `.tsv` or `.txt` file, one item per line, with the item in
-  the first column and its frequency in the last numeric column. A line `#total,1000000` (or
+- **Imported frequency list**: a `.csv`, `.tsv` or `.txt` file, one item per line. If its first line
+  names a frequency column (`freq`, `frequency`, `count`…), that column is read, and the item is
+  in the column named `item`, `word`, `lemma`…, or else in the first one. Without such a line, the
+  item is in the first column and its frequency in the last numeric column. Thousands separators
+  (`1,234`) are accepted. The message after the upload gives the number of items read and of lines
+  skipped. A line `#total,1000000` (or
   `#size`, or `total:`) declares the size of the reference corpus; otherwise the size is the sum of
   the frequencies in the list. Items are lowercased before matching.
 

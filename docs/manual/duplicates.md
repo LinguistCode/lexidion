@@ -57,7 +57,7 @@ Documents linked by such pairs form groups (connected components), each labelled
 | **Overlap** | the rest: the documents share a large part of their text |
 
 In each group, the **kept** document is the longest one (on a tie, the one with the shortest file
-name, so *speech.txt* rather than *speech-1.txt*). The other documents are ticked when they are exact
+name, so *speech.txt* rather than *speech-1.txt*) among those that are not excluded already. The other documents are ticked when they are exact
 copies or near-identical to it ($J \ge 0.9$). Overlaps are never ticked: repeated material can be
 legitimate (a stump speech delivered in several places is several speeches), so decide case by case.
 

@@ -38,6 +38,7 @@ from typing import Callable, Literal
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from .jsonfile import read_json
 from .relocate import find_misplaced, move_item
 
 ROOT = Path(__file__).resolve().parent.parent          # folder holding build_corpus.py etc.
@@ -94,15 +95,19 @@ class Settings:
 
     def load(self) -> dict:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raw = {}
-        return {**self.DEFAULTS, **raw}         # other keys (port, demo_copied) belong to the desktop app
+            raw = read_json(self.path)[0]
+        except OSError:                          # the drive cannot read it now
+            raw = None
+        return {**self.DEFAULTS, **(raw or {})}         # other keys (port, demo_copied) belong to the desktop app
 
     def update(self, changes: dict) -> dict:
         with self.lock:
-            cur = self.load()
-            cur.update(changes)
+            try:
+                cur = read_json(self.path)[0]
+            except OSError as ex:                # what cannot be read must not be written over
+                raise ValueError(f"The settings cannot be read at the moment, so nothing was changed "
+                                 f"({self.path}: {ex})") from None
+            cur = {**self.DEFAULTS, **(cur or {}), **changes}
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(cur, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1065,6 +1070,8 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         d = corpus_dir(cid)
         p = d / "index" / "meta.json"
         meta = json.loads(p.read_text(encoding="utf-8"))
+        if not r.name.strip():
+            raise ValueError("A corpus needs a name")
         meta["name"] = r.name.strip()
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")

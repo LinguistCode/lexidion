@@ -11,6 +11,7 @@ function patEnter(p) {
     PT.comp = PT.shell = PT.dup = null;
     for (const id of ["#pt-table", "#ps-table", "#du-out", "#pt-summary", "#ps-summary", "#du-summary", "#pt-stats"]) $(id).replaceChildren();
     $("#du-actions").hidden = true;
+    $("#pt-csv").disabled = $("#ps-csv").disabled = true;
   }
   const attrs = groupAttrs(40), def = S.info?.default_group;
   for (const id of ["#pt-by", "#ps-by"]) {
@@ -30,16 +31,19 @@ async function runComp() {
   const g = groupChoice($("#pt-by"));
   if (!g) return;
   showError("");
+  const live = latest("pat"), q = ask();
   try {
     const res = await api("/api/patterns", { lemma, subcorpus: $("#subc").value || null, ...g, min_freq: +$("#pt-min").value || 1 });
+    if (!live()) return;
+    res._ask = q;
     PT.comp = res;
     renderComp();
-  } catch (e) { showError(e.message); }
+  } catch (e) { if (live()) showError(e.message); }
 }
 function renderComp() {
   const res = PT.comp, G = res.groups || [];
   const posName = { N: "noun", V: "verb", ADJ: "adjective" };
-  $("#pt-summary").replaceChildren(el("b", {}, fmtInt(res.total)), ` uses of the lemma `, el("b", {}, res.lemma), ` in ${subcName()}: `,
+  $("#pt-summary").replaceChildren(el("b", {}, fmtInt(res.total)), ` uses of the lemma `, el("b", {}, res.lemma), ` in ${res._ask.subName}: `,
     Object.entries(res.by_pos).sort((a, b) => b[1] - a[1]).map(([p, n]) => `${posName[p] || p} ${fmtInt(n)} (${fmtNum(100 * n / res.total, 1)}%)`).join(" · "), ` · ${res.ms} ms`);
   $("#pt-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#pt-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -69,8 +73,8 @@ function renderComp() {
         const cls = g.res === null || g.res === undefined ? "" : g.res > 1.96 ? "res-pos" : g.res < -1.96 ? "res-neg" : "";
         return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses · ${fmtRf(g.pm, 1)} ${rfShort()} · adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
       }),
-      el("td", { class: "pn nowrap" }, r.cql ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
-        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${res.lemma}: ${r.pattern}`) }, "Code")) : "")));
+      el("td", { class: "pn nowrap" }, r.cql ? el("span", {}, pnButtons(() => concordanceFor(r.cql, res._ask.sub)),
+        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => { setSubc(res._ask.sub || ""); codingNewFrom(r.cql, `${res.lemma}: ${r.pattern}`); } }, "Code")) : "")));
   }
   t.replaceChildren(el("thead", {}, head), el("tbody", {}, body));
   $("#pt-csv").disabled = false;
@@ -92,16 +96,20 @@ async function runShell() {
   const g = groupChoice($("#ps-by"));
   if (!g) return;
   showError("");
+  const live = latest("shell"), q = ask();
   try {
-    PT.shell = await api("/api/shell", { nouns, subcorpus: $("#subc").value || null, ...g });
+    const res = await api("/api/shell", { nouns, subcorpus: $("#subc").value || null, ...g });
+    if (!live()) return;
+    res._ask = q;
+    PT.shell = res;
     renderShell();
-  } catch (e) { showError(e.message); }
+  } catch (e) { if (live()) showError(e.message); }
 }
 function renderShell() {
   const res = PT.shell, G = res.groups || [];
   const show = $("#ps-show").value;
   $("#ps-show-l").hidden = !G.length;
-  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${subcName()} (${fmtInt(res.size)} tokens) · ${res.ms} ms${overlapNote(res.overlap_docs)}`);
+  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${res._ask.subName} (${fmtInt(res.size)} tokens) · ${res.ms} ms${overlapNote(res.overlap_docs)}`);
   const head = el("tr", {}, el("th", {}, "Noun"), el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."),
     el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, `${rfLong()} tokens`), el("th", { class: "num" }, "Docs"),
     ...G.map(g => el("th", { class: "num" }, g.label)), el("th", {}, ""));
@@ -118,8 +126,8 @@ function renderShell() {
       el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, r.pct_noun === null ? "–" : fmtNum(100 * r.pct_noun, 1) + "%"),
       el("td", { class: "num" }, fmtRf(r.pm, 2)), el("td", { class: "num" }, fmtInt(r.docs)),
       ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)} · ${fmtRf(g.pm, 2)} ${rfShort()} · ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
-      el("td", { class: "pn nowrap" }, r.n ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
-        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${r.noun}: ${r.pattern}`) }, "Code")) : "")));
+      el("td", { class: "pn nowrap" }, r.n ? el("span", {}, pnButtons(() => concordanceFor(r.cql, res._ask.sub)),
+        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => { setSubc(res._ask.sub || ""); codingNewFrom(r.cql, `${r.noun}: ${r.pattern}`); } }, "Code")) : "")));
   }
   $("#ps-table").replaceChildren(el("thead", {}, head), el("tbody", {}, body));
   $("#ps-csv").disabled = false;
@@ -138,10 +146,13 @@ function exportShell() {
 async function runDup() {
   showError("");
   $("#du-summary").replaceChildren("Comparing documents…");
+  const live = latest("dup");
   try {
-    PT.dup = await api("/api/duplicates", { k: +$("#du-k").value, min_sim: +$("#du-min").value, max_df: +$("#du-df").value || 20 });
+    const res = await api("/api/duplicates", { k: +$("#du-k").value, min_sim: +$("#du-min").value, max_df: +$("#du-df").value || 20 });
+    if (!live()) return;
+    PT.dup = res;
     renderDup();
-  } catch (e) { $("#du-summary").replaceChildren(); showError(e.message); }
+  } catch (e) { if (live()) { $("#du-summary").replaceChildren(); showError(e.message); } }
 }
 const KIND = { exact: "Exact copies", near: "Near-identical", overlap: "Overlap" };
 function renderDup() {
@@ -157,11 +168,11 @@ function renderDup() {
       el("div", { class: "du-head" }, el("span", { class: "chip du-" + cl.kind }, KIND[cl.kind]), ` ${cl.docs.length} documents · max. Jaccard ${fmtNum(cl.max_jaccard, 3)} · max. containment ${fmtNum(cl.max_containment, 3)}`),
       el("table", { class: "data" },
         el("thead", {}, el("tr", {}, el("th", {}, "Exclude"), el("th", {}, "Document"), el("th", {}, ""), el("th", { class: "num" }, "Words"),
-          el("th", { class: "num", title: `vs. ${keeper.file}` }, "Jaccard"), el("th", { class: "num", title: `vs. ${keeper.file}` }, "Containment"), el("th", {}, ""), el("th", {}, ""))),
+          el("th", { class: "num", title: `vs. ${keeper.key}` }, "Jaccard"), el("th", { class: "num", title: `vs. ${keeper.key}` }, "Containment"), el("th", {}, ""), el("th", {}, ""))),
         el("tbody", {}, cl.docs.map(d => el("tr", { class: d.excluded ? "excl" : "" },
           el("td", {}, d.excluded ? el("span", { class: "hint" }, "excluded")
-            : el("input", { type: "checkbox", class: "du-cb", "data-file": d.file, "data-reason": `duplicate of ${keeper.file} (${d.exact ? "exact" : `Jaccard ${fmtNum(d.jaccard, 2)}, containment ${fmtNum(d.containment, 2)}`})`, checked: d.suggest_exclude, onchange: countChecked })),
-          el("td", {}, el("b", {}, d.file)), el("td", { class: "hint" }, meta(d.meta)), el("td", { class: "num" }, fmtInt(d.words)),
+            : el("input", { type: "checkbox", class: "du-cb", "data-file": d.key, "data-reason": d.keeper ? "copies of it are kept" : `duplicate of ${keeper.key} (${d.exact ? "exact" : `Jaccard ${fmtNum(d.jaccard, 2)}, containment ${fmtNum(d.containment, 2)}`})`, checked: d.suggest_exclude, onchange: countChecked })),
+          el("td", {}, el("b", {}, d.key)), el("td", { class: "hint" }, meta(d.meta)), el("td", { class: "num" }, fmtInt(d.words)),
           el("td", { class: "num" }, d.keeper ? "–" : fmtNum(d.jaccard, 3)), el("td", { class: "num" }, d.keeper ? "–" : fmtNum(d.containment, 3)),
           el("td", {}, d.keeper ? el("span", { class: "chip" }, "kept") : d.exact ? el("span", { class: "chip du-exact" }, "exact") : ""),
           el("td", {}, el("button", { class: "btn small", onclick: () => openContext({ start: d.start, end: d.start + 1 }, 250) }, "Open")))))));
@@ -175,8 +186,10 @@ function countChecked() {
   $("#du-exclude").disabled = !n;
 }
 async function renderExclusions(list) {
+  const live = latest("excl");
   if (!list) {
-    try { list = (await api("/api/exclusions")).excluded; } catch (e) { showError(e.message); return; }
+    try { list = (await api("/api/exclusions")).excluded; } catch (e) { if (live()) showError(e.message); return; }
+    if (!live()) return;
   }
   $("#du-excl-card").hidden = !list.length;
   $("#du-excl-title").textContent = `Excluded documents (${list.length})`;
@@ -187,7 +200,9 @@ async function renderExclusions(list) {
 async function changeExclusions(body) {
   showError("");
   try {
+    const gen = S.gen;
     await api("/api/exclusions", body);
+    if (gen !== S.gen) return;
     const hadDup = !!PT.dup;
     PT.builtFor = null;               // results of this page are stale too
     await switchCorpus(S.corpus);     // reload info and reset every cached result

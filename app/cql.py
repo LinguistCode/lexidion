@@ -7,7 +7,7 @@ Supported syntax (the core of Sketch Engine / CWB CQL):
   "fear"                      bare string: regex on the default attribute
   [lemma="fear"]              attribute = regex (full match)
   [word!="the"]               negated regex
-  [lc=="a.b"]                 literal comparison (no regex)
+  [lc=="a.b"]                 literal comparison (no regex; \\\\ is a backslash, \\" a quote)
   [lemma="fear" & tag="N.*"]  boolean & | ! and parentheses inside brackets
   "terror"%c                  %c flag: case-insensitive
   []                          any token
@@ -15,7 +15,9 @@ Supported syntax (the core of Sketch Engine / CWB CQL):
   ( A B | C )                 grouping and alternation of sequences
   ... within s                matches may not cross a sentence boundary
   ... within <doc author="Hugo|Sand" year="18[56]." />
-                              restrict to documents whose metadata match
+                              restrict to documents whose metadata match; conditions on
+                              the same attribute add up, and a name that is not a plain
+                              word goes in quotes: <doc "text type"="novel"/>
   ... !within <s/>            (also `not within`) matches that cross a sentence boundary
   ... !within <doc year="2001"/>   matches outside the documents whose metadata match
   ... within (<s/> containing "fear")   matches inside a sentence (document) that
@@ -25,7 +27,8 @@ Structures (Sketch Engine; the match is the whole structure):
 
   <s/> containing "fear"      sentences with a match of the query inside them
   <s/> containing "fear" !containing "hope"   (also `not containing`); clauses are
-                              conjoined, in any order of their matches
+                              conjoined, in any order of their matches; within <doc .../>
+                              and !within <doc .../> may follow
   <doc year="200."/> containing [lemma="war"]   documents (metadata as in within)
 
 Meet and union (CWB CQP MU queries; Sketch Engine since manatee 2.28):
@@ -37,8 +40,8 @@ Meet and union (CWB CQP MU queries; Sketch Engine since manatee 2.28):
   (union A B)                 the tokens matching A or B
   MU(meet A B 1 2)            CWB spelling, same query
   A and B are token patterns ([...] or "...") or nested (meet ...) / (union ...).
-  The match is A's token. Meet and union are whole queries: no within, containing,
-  labels or global conditions.
+  The match is A's token. Meet and union are whole queries: no containing, labels or
+  global conditions, and only within <doc .../> or !within <doc .../> after them.
 
 Labels and global conditions (Sketch Engine >= manatee 2.32; CWB CQP 4.1):
 
@@ -88,10 +91,10 @@ _TOKEN_RE = re.compile(r"""
     (?P<ws>\s+)
   | (?P<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')
   | (?P<flag>%[a-z]+)
-  | (?P<lref>(?:\d+|[A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_.-]))
+  | (?P<lref>(?:\d+|[^\W\d]\w*)\.[^\W\d]\w*(?![\w.]|-(?!>)))
   | (?P<op>!==|==|!=|::|->|<=|>=|[\[\](){},|&!=?*+<>/:])
   | (?P<num>-?\d+)
-  | (?P<ident>[A-Za-z_][A-Za-z0-9_.-]*)
+  | (?P<ident>[^\W\d](?:[\w.]|-(?!>))*)
 """, re.X)
 
 
@@ -100,6 +103,24 @@ class Tok:
     kind: str
     value: str
     pos: int
+
+
+def literal(s: str) -> str:
+    """A CQL string for a literal comparison (== or !==) with s."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _both(a: str, b: str) -> str:
+    """A regex that a value matches in full when it matches both a and b in full."""
+    def scoped(rx):         # a leading (?i) is only allowed at the start of a whole pattern
+        m = re.match(r"\(\?([aimsx]+)\)", rx)
+        return f"(?{m[1]}:{rx[m.end():]})" if m else f"(?:{rx})"
+    return f"(?={scoped(a)}\\Z){scoped(b)}"
+
+
+def _add_filter(filters: dict, attr: str, rx: str):
+    """Repeated conditions on a document attribute all apply."""
+    filters[attr] = _both(filters[attr], rx) if attr in filters else rx
 
 
 def lex(q: str) -> list[Tok]:
@@ -305,16 +326,19 @@ class Parser:
         q = self.q
         if self.at_mu():
             q.root = self.mu()
+            self.doc_clauses(q, "Meet and union queries")
             if self.cur.kind != "eof":
-                raise CQLError(f"meet and union cannot be combined with within, containing or global "
-                               f"conditions: unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
+                raise CQLError(f"meet and union can only be followed by within <doc …/> or !within <doc …/>: "
+                               f"unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
             if self.refs:
                 raise CQLError(f"Labels cannot be used in meet and union (position {self.refs[0][1].pos + 1})")
             return q
         if self.is_op("<"):
             q.root = self.struct_query()
+            self.doc_clauses(q, "<s/> and <doc/> queries")
             if self.cur.kind != "eof":
-                raise CQLError(f"A <s/> or <doc/> query takes only containing and !containing clauses: "
+                raise CQLError(f"A <s/> or <doc/> query takes only containing and !containing clauses, then "
+                               f"within <doc …/> or !within <doc …/>: "
                                f"unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
         else:
             q.root = self.alt()
@@ -358,6 +382,14 @@ class Parser:
         while (neg := self.take_word("within")) is not None:
             self.within(q, neg)
 
+    def doc_clauses(self, q: Query, what: str):
+        """The within clauses of a whole-query form, which can only choose documents."""
+        t = self.cur
+        self.within_clauses(q)
+        if q.within_s or q.not_within_s or q.span_filters:
+            raise CQLError(f"{what} can only be restricted by within <doc …/> or !within <doc …/> "
+                           f"(position {t.pos + 1})")
+
     def structure(self, bare: bool) -> tuple[str, dict]:
         """<s/>, <doc attr="regex" .../> (also <text .../>), or with bare, s and doc."""
         if not self.accept("op", "<"):
@@ -372,10 +404,10 @@ class Parser:
         name = self.take("ident").value
         filters = {}
         if name in ("doc", "text"):
-            while self.cur.kind in ("ident", "lref"):
+            while self.cur.kind in ("ident", "lref", "str"):      # a name in quotes may hold spaces
                 attr = self.take().value
                 self.take("op", "=")
-                filters[attr] = self.take("str").value
+                _add_filter(filters, attr, self.take("str").value)
         elif name != "s":
             raise CQLError(f"Unknown structure <{name}>: use <s/> or <doc .../>")
         self.accept("op", "/")
@@ -407,7 +439,8 @@ class Parser:
                                "as in !within <doc year=\"2001\"/>")
             q.doc_neg_filters.append(filters)
         else:
-            q.doc_filters.update(filters)
+            for attr, rx in filters.items():
+                _add_filter(q.doc_filters, attr, rx)
 
     def struct_query(self) -> StructNode:
         kind, filters = self.structure(bare=False)
@@ -658,6 +691,10 @@ class Parser:
             if op in ("==", "!=="):
                 op = op[:-1] if op == "!==" else "="
         else:
+            if op in ("==", "!=="):          # literal strings: \\ stands for one backslash
+                for o in (left, right):
+                    if isinstance(o, Str):
+                        o.value = o.value.replace("\\\\", "\\")
             if op in ("<", "<=", ">", ">="):
                 raise CQLError(f"{op} compares numbers only (position {start.pos + 1})")
             if not isinstance(left, LabelRef):
@@ -728,7 +765,10 @@ class Parser:
 
 
 def parse(q: str, attrs: set[str], default_attr: str = "word") -> Query:
-    return Parser(q, attrs, default_attr).parse()
+    try:
+        return Parser(q, attrs, default_attr).parse()
+    except RecursionError:
+        raise CQLError("Too many nested parentheses") from None
 
 
 # --------------------------------------------------------------------------- evaluation

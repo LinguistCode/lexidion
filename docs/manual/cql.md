@@ -39,7 +39,7 @@ Other operators:
 |---|---|---|
 | `=` | matches the regular expression | `[tag="N.*"]` |
 | `!=` | does not match | `[lemma!="be"]` |
-| `==` | is exactly equal (no regular expression) | `[lc=="u.s."]`, `[lemma=="de+le"]` |
+| `==` | is exactly equal (no regular expression; write `\"` for a quote and `\\` for a backslash) | `[lc=="u.s."]`, `[lemma=="de+le"]` |
 | `!==` | is not exactly equal | `[lc!=="."]` |
 | `%c` after the value | ignore case | `[word="america"%c]` |
 
@@ -101,8 +101,10 @@ regular expression on the whole value):
 ```
 
 The attribute names are those of your corpus (see [Corpus info](metadata.md#corpus-info)). Several
-attributes in one `<doc …/>` must all match. Both clauses can be combined:
-`… within s within <doc president="Bush"/>`.
+attributes in one `<doc …/>` must all match, and so must several `within <doc …/>` clauses, on the
+same attribute too: `within <doc year="20.*"/> within <doc year=".*1"/>` keeps 2001, 2011… A name
+that contains a space or another special character goes in quotes: `<doc "text type"="novel"/>`.
+Both clauses can be combined: `… within s within <doc president="Bush"/>`.
 
 ### Not within
 
@@ -175,9 +177,9 @@ MU(meet [lemma="fear"] [lc="of"] 1 1)
 - The match is one token: A's (for `union`, A's or B's). B is a filter and is not highlighted.
 - A and B are token patterns (`[…]` or `"…"`) or nested `(meet …)` and `(union …)`; `MU(…)` is
   CWB's spelling of the same query.
-- `meet` and `union` are whole queries: they cannot be combined with sequences, `within`,
-  `containing`, labels or global conditions (as in CWB and Sketch Engine). To restrict them to
-  some documents, use a [subcorpus](subcorpora.md).
+- `meet` and `union` are whole queries: they cannot be combined with sequences, `within s`,
+  `containing`, labels or global conditions. Only `within <doc …/>` and `!within <doc …/>` may
+  follow them (an extension of this app), as they may follow `<s/> containing …`.
 
 ## Labels and global conditions
 

@@ -24,7 +24,7 @@ function caBody() {
     cluster: $("#cor-cluster").value, cluster_axes: +$("#cor-caxes").value, k: k > 0 ? Math.floor(k) : 0,
   };
 }
-const caKey = () => JSON.stringify([S.corpus, caBody()]);
+const caKey = () => JSON.stringify([S.defs, S.corpus, caBody()]);
 
 // the parts that the chosen columns will have, for the choice of supplementary columns
 function caParts() {
@@ -51,8 +51,7 @@ function caOptions() {
     if (cur && cur.values.length < 3 && three) sel.value = "attr:" + three.name;
   }
   sel.insertBefore(el("option", { value: "__doc" }, "each document"), sel.querySelector("option[value=__subc]"));
-  const box = $("#cor-subcs");
-  box.replaceChildren(...((S.info?.subcorpora || []).length ? S.info.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
+  subcTicks($("#cor-subcs"));
   const a = $("#cor-attr"), opt = a.querySelector("option[value=sem]");
   if (hasSem() && !opt) a.append(el("option", { value: "sem" }, "semantic tags (USAS)"));
   if (!hasSem() && opt) { if (a.value === "sem") a.value = "lemma"; opt.remove(); }
@@ -73,12 +72,15 @@ async function runCa() {
   if (body.group_subcorpora && body.group_subcorpora.length < 2) { showError("Tick at least two subcorpora."); return; }
   showError("");
   $("#cor-summary").replaceChildren("Computing…");
+  const live = latest("ca"), q = ask(), key = caKey();
   try {
     const res = await api("/api/ca", body);
-    CA.res = res; CA.key = caKey(); CA.body = body;
+    if (!live()) return;
+    res._ask = q;
+    CA.res = res; CA.key = key; CA.body = body;
     caAxisSelects(res);
     renderCa();
-  } catch (e) { $("#cor-summary").replaceChildren(); showError(e.message); }
+  } catch (e) { if (live()) { $("#cor-summary").replaceChildren(); showError(e.message); } }
 }
 
 function caAxisSelects(res) {
@@ -100,7 +102,7 @@ function renderCa() {
   const [ax, ay] = caAxes();
   const cl = res.clustering;
   const what = CA_ATTRS[res.attr] || res.attr;
-  $("#cor-summary").replaceChildren(el("b", {}, subcName()), ` · ${fmtInt(res.I)} ${what} × ${fmtInt(res.J)} columns · `,
+  $("#cor-summary").replaceChildren(el("b", {}, res._ask.subName), ` · ${fmtInt(res.I)} ${what} × ${fmtInt(res.J)} columns · `,
     el("b", {}, fmtInt(res.n)), ` ${unitLabel(res.unit)} in the table (${fmtNum(100 * res.n / Math.max(1, res.tokens_in_parts), 1)}% of the ${fmtInt(res.tokens_in_parts)} of the columns) · ${res.ms} ms`);
   const cards = $("#cor-stats");
   cards.replaceChildren();
@@ -112,6 +114,7 @@ function renderCa() {
     `Ward on ${cl.axes === res.K ? "all the axes (χ² distances)" : `the first ${cl.axes} axes`}`);
   if (res.overlap) card("Warning", "Some documents are in several columns: their tokens are counted more than once, and the columns are not a partition of the corpus", "", true);
   if (res.empty_parts.length) card("Left out", `Columns without any of the rows: ${res.empty_parts.join(", ")}`, "", true);
+  if (res.absent_sup.length) card("Not found", `Supplementary columns without documents here: ${res.absent_sup.join(", ")}`, "", true);
   if (res.unknown_items.length) card("Not found", `Supplementary rows not in the corpus: ${res.unknown_items.join(", ")}`, "", true);
   $("#cor-results").hidden = false;
   $("#cor-csv").disabled = false;
@@ -337,7 +340,7 @@ function caCsv() {
   const pt = (p, sup, c) => line([p.label, sup ? 1 : 0, p.f, p.mass ?? "", p.inertia_pct ?? "", ...ax.map((_, i) => p.coord ? p.coord[i] : ""),
     ...ax.map((_, i) => p.ctr ? p.ctr[i] : ""), ...ax.map((_, i) => p.cos2 ? p.cos2[i] : ""), c ?? ""]);
   const out = [
-    `# correspondence analysis (app/ca.py): rows = ${CA_ATTRS[res.attr] || res.attr}, counted on ${unitLabel(res.unit)}; columns = ${b.by_doc ? "documents" : b.group_attr ? `values of ${b.group_attr}` : "subcorpora"}; subcorpus = ${subcName()}`,
+    `# correspondence analysis (app/ca.py): rows = ${CA_ATTRS[res.attr] || res.attr}, counted on ${unitLabel(res.unit)}; columns = ${b.by_doc ? "documents" : b.group_attr ? `values of ${b.group_attr}` : "subcorpora"}; subcorpus = ${res._ask.subName}`,
     `# active rows: ${res.I} most frequent of ${res.candidates} items with f >= ${res.min_freq}${res.item_regex ? ` matching ${res.item_regex}` : ""}; n = ${res.n}; total inertia = ${res.total_inertia}; chi2 = ${res.chi2}`,
     cl ? `# Ward clustering of the ${cl.of === "cols" ? "columns" : "rows"} on ${cl.axes} axes; k = ${cl.k} (suggested ${cl.suggested})` : "# no clustering",
     "# eigenvalues", line(["axis", "eigenvalue", "pct", "cum_pct"]), ...res.eig.map(e => line([e.axis, e.eigenvalue, e.pct, e.cum])), "",

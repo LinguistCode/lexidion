@@ -19,12 +19,13 @@ def slugify(s):
     return s[:40] or "lexicon"
 
 
-def parse_lexicon(text: str, default_cat: str):
+def parse_lexicon(text: str, default_cat: str, header: bool = False):
     """Accepted formats (tab, comma or semicolon separated, one entry per line):
     - word <TAB> category <TAB> 0/1   (NRC Emotion Lexicon, word-level file: only rows with 1 are kept)
     - word, category
     - word, number                    (a scored list: every word goes to the default category)
     - word                            (a plain list)
+    header: the text is a file, whose first line may be a header (in a typed list, "term" is a word).
     Words are lowercased; a final * means 'any ending' (terror* = terror, terrorist, terrorism...)."""
     cats: dict[str, set] = {}
     skipped = 0
@@ -36,7 +37,7 @@ def parse_lexicon(text: str, default_cat: str):
         parts = [p for p in parts if p != ""]
         if not parts:
             continue
-        if i == 0 and parts[0].lower() in ("word", "term", "lemma", "english", "english word"):
+        if i == 0 and (header or len(parts) > 1) and parts[0].lower() in ("word", "term", "lemma", "english", "english word"):
             continue
         word = parts[0].lower()
         cat = default_cat
@@ -83,11 +84,11 @@ class LexiconStore:
             for p in sorted(self.dir.glob("*.json")):
                 try:
                     x = json.loads(p.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    continue
-                out.append({"id": x["id"], "name": x["name"], "source": x.get("source", ""),
-                            "categories": {k: len(v) for k, v in x["categories"].items()},
-                            "stop": {k: v for k, v in x.get("stop", {}).items() if v}, "modified": x.get("modified")})
+                    out.append({"id": x["id"], "name": x["name"], "source": x.get("source", ""),
+                                "categories": {k: len(v) for k, v in x["categories"].items()},
+                                "stop": {k: v for k, v in x.get("stop", {}).items() if v}, "modified": x.get("modified")})
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    continue                      # not a lexicon, or unreadable at the moment
         return out
 
     def _unique_id(self, name):
@@ -100,30 +101,33 @@ class LexiconStore:
 
     def create_from_text(self, name, text, filename=""):
         name = (name or Path(filename).stem or "lexicon").strip()
-        cats, skipped = parse_lexicon(text, default_cat=name)
+        cats, skipped = parse_lexicon(text, default_cat=name, header=bool(filename))
         if not cats:
             raise ValueError("No usable entries found (one word per line, or word<TAB>category, or the NRC word-level format)")
-        lex = {"id": self._unique_id(name), "name": name, "source": filename or "typed in", "categories": cats,
-               "stop": {}, "skipped_multiword": skipped, "created": time.strftime("%Y-%m-%d %H:%M")}
-        self.save(lex)
+        with _lock:
+            lex = {"id": self._unique_id(name), "name": name, "source": filename or "typed in", "categories": cats,
+                   "stop": {}, "skipped_multiword": skipped, "created": time.strftime("%Y-%m-%d %H:%M")}
+            self.save(lex)
         return lex
 
     def set_category(self, lid, category, words):
-        lex = self.load(lid)
         cats, _ = parse_lexicon("\n".join(words), category)
-        lex["categories"][category] = cats.get(category, [])
-        if not lex["categories"][category]:
-            lex["categories"].pop(category)
-        self.save(lex)
+        with _lock:                    # two changes at once must not lose one another
+            lex = self.load(lid)
+            lex["categories"][category] = cats.get(category, [])
+            if not lex["categories"][category]:
+                lex["categories"].pop(category)
+            self.save(lex)
         return lex
 
     def set_stop(self, lid, category, add=None, remove=None):
-        lex = self.load(lid)
-        st = set(lex.setdefault("stop", {}).get(category, []))
-        st |= {w.lower() for w in add or []}
-        st -= {w.lower() for w in remove or []}
-        lex["stop"][category] = sorted(st)
-        self.save(lex)
+        with _lock:
+            lex = self.load(lid)
+            st = set(lex.setdefault("stop", {}).get(category, []))
+            st |= {w.lower() for w in add or []}
+            st -= {w.lower() for w in remove or []}
+            lex["stop"][category] = sorted(st)
+            self.save(lex)
         return lex
 
     def delete(self, lid):
@@ -137,17 +141,23 @@ class LexiconStore:
         words = [w for w in lex["categories"].get(category, []) if w not in set(lex.get("stop", {}).get(category, []))]
         if not words:
             raise ValueError("This category has no words (or all are excluded)")
-        exact = [re.escape(w.replace('"', "")) for w in words if not w.endswith("*")]
-        pref = [re.escape(w[:-1].replace('"', "")) + ".*" for w in words if w.endswith("*") and len(w) > 1]
+        def esc(w):
+            return re.escape(w).replace('"', '\\"')
+        exact = [esc(w) for w in words if not w.endswith("*")]
+        pref = [esc(w[:-1]) + ".*" for w in words if w.endswith("*") and len(w) > 1]
         rx = "|".join(exact + pref)
         return f'[{attr}="{rx}"%c]', len(words)
 
     def analyse(self, corpus, lid, category, attr="lemma", sid=None, group_attr=None, unit="tokens", top=60,
                 group_subcorpora=None):
         lex = self.load(lid)
-        cql, n_words = self.cql(lex, category, attr)
         c = corpus
-        s, _ = c.hits(cql, sid)
+        if category in lex["categories"] and not set(lex["categories"][category]) - set(
+                lex.get("stop", {}).get(category, [])):
+            cql, n_words, s = "", 0, np.zeros(0, np.int64)     # every word excluded: they can be put back
+        else:
+            cql, n_words = self.cql(lex, category, attr)
+            s, _ = c.hits(cql, sid)
         dm = c.doc_mask(sid)
         ud = c.udoc(unit)
         size = int(ud[dm].sum())

@@ -362,7 +362,8 @@ def _text_level_pair(a, b):
     if n1 and n2:
         try:
             u, p = _st.mannwhitneyu(a, b, alternative="two-sided")
-            out.update(mw_u=float(u), mw_p=float(p), r_rb=float(2 * u / (n1 * n2) - 1))
+            # every value tied (e.g. no hit in any document): no variance, p undefined; nothing differs
+            out.update(mw_u=float(u), mw_p=1.0 if np.isnan(p) else float(p), r_rb=float(2 * u / (n1 * n2) - 1))
         except ValueError:
             out.update(mw_u=None, mw_p=1.0, r_rb=0.0)
     if n1 > 1 and n2 > 1:

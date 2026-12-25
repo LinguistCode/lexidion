@@ -26,16 +26,18 @@ function wlBody(page = 1) {
     item_regex: $("#wl-regex").value.trim(), sort: $("#wl-sort").value, page, page_size: 100,
   };
 }
-const wlKey = () => { const b = wlBody(); delete b.page; return JSON.stringify([S.corpus, b]); };
+const wlKey = () => { const b = wlBody(); delete b.page; return JSON.stringify([S.defs, S.corpus, b]); };
 
-async function runWl(page = 1) {
+// from: the request of the list shown, for its other pages (the controls may have been changed since)
+async function runWl(page = 1, from = null) {
   showError("");
-  const body = wlBody(page);
+  const body = from ? { ...from, page } : wlBody(page), live = latest("wl"), key = from ? WL.key : wlKey();
   try {
     const res = await api("/api/wordlist", body);
-    WL.key = wlKey();
+    if (!live()) return;
+    WL.key = key;
     renderWl(res, body);
-  } catch (e) { showError(e.message); }
+  } catch (e) { if (live()) showError(e.message); }
 }
 
 function wlWhat(s) {
@@ -74,7 +76,7 @@ function renderWl(res, body) {
   const p = $("#wl-pager");
   p.replaceChildren();
   if (res.pages > 1) {
-    const go = k => runWl(Math.max(1, Math.min(res.pages, k)));
+    const go = k => runWl(Math.max(1, Math.min(res.pages, k)), body);
     p.append(el("button", { onclick: () => go(1), disabled: res.page === 1, title: "First" }, "«"),
       el("button", { onclick: () => go(res.page - 1), disabled: res.page === 1 }, "‹ Previous"),
       el("span", { class: "dim" }, "Page"), el("input", { type: "number", min: 1, max: res.pages, value: res.page, "aria-label": "Page", onchange: e => go(+e.target.value) }),
@@ -85,7 +87,8 @@ function renderWl(res, body) {
 }
 
 async function wlCsv() {
-  try { download(await api("/api/wordlist.csv", wlBody()), +$("#wl-n").value === 1 ? "wordlist.csv" : "ngrams.csv"); }
+  if (!WL.body) return;
+  try { download(await api("/api/wordlist.csv", WL.body), WL.body.n === 1 ? "wordlist.csv" : "ngrams.csv"); }
   catch (e) { showError(e.message); }
 }
 
@@ -94,7 +97,7 @@ function wlEnter() {
 }
 
 function wlReset() {
-  WL.res = null; WL.key = null;
+  WL.res = null; WL.body = null; WL.key = null;
   $("#wl-table").replaceChildren(); $("#wl-summary").replaceChildren(); $("#wl-pager").replaceChildren();
   delete S.tables["wl-table"];
   $("#wl-csv").disabled = true;

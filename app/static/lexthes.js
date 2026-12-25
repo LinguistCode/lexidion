@@ -16,6 +16,7 @@ function groupOptions(sel, max = 40, withNone = true) {
 async function lexEnter(p) {
   if (LX.builtFor !== S.corpus) {
     LX.builtFor = S.corpus; LX.res = null; LX.thes = null;
+    $("#th-csv").disabled = true; $("#lx-groups-card").hidden = true;
     for (const id of ["#lx-summary", "#lx-stats", "#lx-top", "#lx-groups", "#th-out", "#th-summary"]) $(id).replaceChildren();
   }
   groupOptions($("#lx-by"));
@@ -35,6 +36,19 @@ async function loadLexicons(selectId) {
   $("#lx-main").hidden = !LX.list.length;
   $("#lx-edit").disabled = $("#lx-del").disabled = !LX.list.length;
   if (LX.list.length) selectLexicon(sel.value);
+  else { LX.cur = null; lexClear(); }
+}
+// the results and the edit form belong to one category of one lexicon: not shown under another
+function lexClear() {
+  LX.res = null; LX.editing = null;
+  RUN.lex = (RUN.lex || 0) + 1;
+  for (const x of ["#lx-summary", "#lx-stats", "#lx-top", "#lx-groups", "#lx-stop"]) $(x).replaceChildren();
+  $("#lx-groups-card").hidden = $("#lx-form").hidden = true;
+  for (const x of ["#lx-kwic", "#lx-cmp", "#lx-time", "#lx-stop-add"]) $(x).disabled = true;
+}
+function lexChanged() {
+  const r = LX.res;
+  if (r && (r._lid !== LX.cur?.id || r.category !== $("#lx-catsel").value)) lexClear();
 }
 function selectLexicon(id) {
   LX.cur = LX.list.find(l => l.id === id);
@@ -43,6 +57,7 @@ function selectLexicon(id) {
   const cats = Object.keys(LX.cur.categories);
   cs.replaceChildren(...cats.map(c => el("option", { value: c }, `${c} (${fmtInt(LX.cur.categories[c])} words)`)));
   cs.value = cats.includes(prev) ? prev : (cats.includes("fear") ? "fear" : cats[0]);
+  lexChanged();
   $("#lx-about").replaceChildren(el("p", {}, `Source: ${LX.cur.source || "–"}. `,
     /nrc/i.test(LX.cur.source + LX.cur.name) ? "NRC Word-Emotion Association Lexicon (Mohammad & Turney 2013): crowd-sourced associations of words with eight emotions and two sentiments, out of context; check which words actually make up the hits before interpreting a density." : ""));
 }
@@ -51,15 +66,19 @@ async function runLex() {
   const g = groupChoice($("#lx-by"));
   if (!g) return;
   showError("");
+  const live = latest("lex"), q = ask(), lid = LX.cur.id;
   try {
-    LX.res = await api(`/api/lexicons/${LX.cur.id}/analyse`, { category: $("#lx-catsel").value, attr: $("#lx-attr").value,
+    const res = await api(`/api/lexicons/${lid}/analyse`, { category: $("#lx-catsel").value, attr: $("#lx-attr").value,
       subcorpus: $("#subc").value || null, ...g, unit: unit() });
+    if (!live()) return;
+    res._ask = q; res._lid = lid;
+    LX.res = res;
     renderLex();
-  } catch (e) { showError(e.message); }
+  } catch (e) { if (live()) showError(e.message); }
 }
 function renderLex() {
   const r = LX.res;
-  $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon} · ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${subcName()} · `,
+  $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon} · ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${r._ask.subName} · `,
     el("b", {}, fmtInt(r.total)), ` hits · ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms${overlapNote(r.overlap_docs)}`);
   $("#lx-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#lx-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -83,7 +102,7 @@ function renderLex() {
   }
   // top words
   const maxp = Math.max(1e-9, ...r.top.map(x => x.pct));
-  const sub = $("#subc").value || null;
+  const sub = r._ask.sub;
   renderTable("lx-top", [
     { key: "x", label: "", noSort: true, noCsv: true, fmt: x => el("input", { type: "checkbox", class: "lx-cb", "data-w": x.word, onchange: () => { $("#lx-stop-add").disabled = !$$(".lx-cb:checked").length; } }) },
     { key: "word", label: r.attr === "lemma" ? "Lemma" : "Word form", fmt: x => el("b", {}, x.word) },
@@ -91,22 +110,25 @@ function renderLex() {
     { key: "pct", label: "% of the category", num: true, fmt: x => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(80 * x.pct / maxp)}px` }), " ", fmtNum(100 * x.pct, 1) + "%") },
     rfCol("pm", rfShort(), 1),
     { key: "docs", label: "Docs", num: true, fmt: x => fmtInt(x.docs) },
-    { key: "pn", label: "", noSort: true, noCsv: true, cls: "pn", fmt: x => pnButtons(() => concordanceFor(`[${r.attr}=="${quote(x.word)}"%c]`, sub)) },
+    { key: "pn", label: "", noSort: true, noCsv: true, cls: "pn", fmt: x => pnButtons(() => concordanceFor(`[${r.attr}=="${lit(x.word)}"%c]`, sub)) },
   ], r.top, { empty: "No hits" });
   $("#lx-stop-add").disabled = true;
   $("#lx-stop").replaceChildren(r.stop.length ? el("div", { class: "lx-stopchips" }, r.stop.map(w => el("span", { class: "chip" }, w,
     el("button", { title: "Put back", onclick: () => changeStop({ remove: [w] }) }, "×")))) : el("span", { class: "hint" }, "None. Tick words that do not express the category in your corpus (e.g. a homonym, or the query word itself) and exclude them."));
 }
 async function changeStop(body) {
+  const r = LX.res;
+  if (!r) return;
   try {
-    await api(`/api/lexicons/${LX.cur.id}/stop`, { category: $("#lx-catsel").value, ...body });
-    await runLex();
+    await api(`/api/lexicons/${r._lid}/stop`, { category: r.category, ...body });
+    if (LX.res === r) await runLex();
   } catch (e) { showError(e.message); }
 }
 function lexGo(page) {
   const r = LX.res;
   if (!r) return;
   setQuery({ qtype: "cql", text: r.cql });
+  setSubc(r._ask.sub || "");
   S.filter = null;
   if (page === "kwic") runKwic(1);
   else {
@@ -115,14 +137,20 @@ function lexGo(page) {
   }
 }
 function openLexForm(edit) {
-  LX.editing = edit;
+  const ed = LX.editing = edit ? { lid: LX.cur.id, cat: $("#lx-catsel").value } : null;
+  $("#lx-save").disabled = !!edit;                // until the words are there
   $("#lx-form").hidden = false;
   $("#lx-form-title").textContent = edit ? `Edit the words of “${$("#lx-catsel").value}”` : "New word list";
   $("#lx-name").parentElement.hidden = !!edit;
   $("#lx-cat-l").hidden = !edit;
   if (edit) {
     $("#lx-cat").value = $("#lx-catsel").value;
-    api(`/api/lexicons/${LX.cur.id}`).then(l => { $("#lx-words").value = (l.categories[$("#lx-catsel").value] || []).join("\n"); }).catch(e => showError(e.message));
+    $("#lx-words").value = "";
+    api(`/api/lexicons/${ed.lid}`).then(l => {
+      if (LX.editing !== ed) return;
+      $("#lx-words").value = (l.categories[ed.cat] || []).join("\n");
+      $("#lx-save").disabled = false;
+    }).catch(e => { if (LX.editing === ed) showError(e.message); });
   } else { $("#lx-name").value = ""; $("#lx-words").value = ""; }
 }
 async function saveLexForm() {
@@ -135,11 +163,12 @@ async function saveLexForm() {
       $("#lx-form").hidden = true;
       await loadLexicons(r.id);
     } else {
-      const cat = $("#lx-cat").value.trim() || $("#lx-catsel").value;
-      await api(`/api/lexicons/${LX.cur.id}/category`, { category: cat, words }, "PUT");
+      const ed = LX.editing, cat = $("#lx-cat").value.trim() || ed.cat;
+      await api(`/api/lexicons/${ed.lid}/category`, { category: cat, words }, "PUT");
       $("#lx-form").hidden = true;
-      await loadLexicons(LX.cur.id);
-      $("#lx-catsel").value = cat;
+      await loadLexicons(ed.lid);
+      if ([...$("#lx-catsel").options].some(o => o.value === cat)) $("#lx-catsel").value = cat;
+      lexClear();                                 // the words changed
     }
   } catch (e) { showError(e.message); }
 }
@@ -153,11 +182,15 @@ async function runThes(lemma) {
   if (!g) return;
   showError("");
   $("#th-summary").replaceChildren("Building the model (a few seconds the first time)…");
+  const live = latest("thes"), q = ask();
   try {
-    LX.thes = await api("/api/similar", { lemma: l, pos: $("#th-pos").value || null, subcorpus: $("#subc").value || null, ...g,
+    const res = await api("/api/similar", { lemma: l, pos: $("#th-pos").value || null, subcorpus: $("#subc").value || null, ...g,
       window: +$("#th-win").value, min_freq: +$("#th-min").value || 10, top: +$("#th-top").value || 30 });
+    if (!live()) return;
+    res._ask = q;
+    LX.thes = res;
     renderThes();
-  } catch (e) { $("#th-summary").replaceChildren(); showError(e.message); }
+  } catch (e) { if (live()) { $("#th-summary").replaceChildren(); showError(e.message); } }
 }
 function renderThes() {
   const r = LX.thes, G = r.groups;
@@ -174,7 +207,7 @@ function renderThes() {
         el("td", { class: "num n" }, String(i + 1)),
         el("td", {}, el("a", { href: "#", class: G.length > 1 && counts[x.word + "|" + x.pos] === 1 ? "only" : "", onclick: ev => { ev.preventDefault(); $("#th-pos").value = x.pos; runThes(x.word); } }, x.word), el("span", { class: "posl" }, " " + x.pos)),
         el("td", { class: "num" }, el("span", { class: "bar", style: `width:${Math.round(60 * x.sim / maxs)}px` }), " ", fmtNum(x.sim, 3)),
-        el("td", { class: "pn" }, pnButtons(() => concordanceFor(`[lemma=="${quote(x.word)}"%c]`, $("#subc").value || null))))))));
+        el("td", { class: "pn" }, pnButtons(() => concordanceFor(`[lemma=="${lit(x.word)}"%c]`, r._ask.sub))))))));
   }));
   $("#th-out").style.gridTemplateColumns = `repeat(${Math.min(G.length, 4)}, minmax(0, 1fr))`;
   $("#th-csv").disabled = false;
@@ -191,7 +224,8 @@ function exportThes() {
 // ------------------------------------------------------------------ wiring
 (function initLexThes() {
   if (!$("#page-lex")) return;
-  $("#lx-lex").addEventListener("change", () => { selectLexicon($("#lx-lex").value); LX.res = null; });
+  $("#lx-lex").addEventListener("change", () => { selectLexicon($("#lx-lex").value); lexClear(); });
+  $("#lx-catsel").addEventListener("change", lexClear);
   $("#lx-upload").addEventListener("change", async e => {
     const f = e.target.files[0];
     if (!f) return;

@@ -11,7 +11,8 @@ exist in the calendar. `filename_dates=False` (--no-filename-dates) turns this o
 A `date` (from the CSV or the vertical file) in the form YYYY, YYYY-MM or YYYY-MM-DD sets `year`.
 
 A CSV row applies to a document when its `file` value equals the document's path, file name or
-file name without extension, after Unicode NFC normalisation of both sides (a name typed with a
+file name without extension (tried in this order; a value with a folder is only compared with the
+path), after Unicode NFC normalisation of both sides (a name typed with a
 precomposed "ï" matches a file name stored with "i" + combining diaeresis, as macOS writes it).
 No other tolerance (case, apostrophes...): match_report() lists the documents left without a row
 and the rows that match no document, and build_corpus.py / import_vertical.py print them and keep
@@ -71,25 +72,45 @@ def _nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-def name_variants(file: str) -> list[str]:
-    """The keys a document or a row is known by: path, file name, file name without extension (NFC)."""
-    key = _nfc(file.strip()).replace("\\", "/")
+# only these are extensions: "1.5" and "St. Ives" are names
+EXTENSIONS = {".txt", ".text", ".md", ".vert", ".vrt", ".vertical", ".xml", ".htm", ".html", ".doc", ".docx",
+              ".odt", ".rtf", ".pdf", ".ppt", ".pptx", ".xls", ".xlsx", ".csv", ".tsv", ".epub", ".json"}
+
+
+def _key(file: str) -> str:
+    return _nfc(file.strip()).replace("\\", "/")
+
+
+def _no_ext(key: str) -> str:
     p = PurePosixPath(key)
-    return list(dict.fromkeys((key, p.name, p.stem)))
+    return key[:-len(p.suffix)] if p.suffix.lower() in EXTENSIONS else key
+
+
+def name_variants(file: str) -> list[str]:
+    """The names a document is looked up by, most precise first: path, path without extension, file
+    name, file name without extension (NFC)."""
+    key = _key(file)
+    name = PurePosixPath(key).name
+    return list(dict.fromkeys((key, _no_ext(key), name, _no_ext(name))))
 
 
 def load_metadata_csv(path) -> MetadataTable:
     with open(path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    if not rows or "file" not in rows[0]:
+        reader = csv.DictReader(f)
+        reader.fieldnames = [(h or "").strip() for h in reader.fieldnames or []]
+        rows = list(reader)
+    if "file" not in reader.fieldnames:
         sys.exit(f"{path}: the CSV needs a header row with a `file` column")
+    if not rows:
+        sys.exit(f"{path}: the CSV has a header but no row")
     out = MetadataTable(PurePosixPath(str(path).replace("\\", "/")).name)
     for r in rows:
         key = (r.pop("file") or "").strip()
         clean = {k.strip(): (v or "").strip() for k, v in r.items() if k}
         out.rows.append((key, clean))
-        for variant in name_variants(key):
-            out[variant] = clean
+        out[_key(key)] = clean
+    for key, clean in out.rows:            # x.txt in the table, document x (vertical files): only if no row is x
+        out.setdefault(_no_ext(_key(key)), clean)
     return out
 
 
