@@ -86,7 +86,7 @@ function exportComp() {
   const head = ["pattern", "node_pos", "freq", "pct_of_pos", rfTag() === "pm" ? "per_million" : rfTag(), ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pct`, `${g.label}_adj_residual`]), "cql"];
   const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
   const lines = r.rows.map(x => [x.pattern, x.node_pos, x.n, x.pct_pos, rf(x.pm), ...(x.groups || []).flatMap(g => [g.n, g.pct, g.res]), x.cql].map(q).join(","));
-  download(new Blob([`# lemma: ${r.lemma}; ${r.total} uses\n` + [head.join(","), ...lines].join("\n")], { type: "text/csv" }), `patterns_${r.lemma}.csv`);
+  saveCsv(csvNote(r, `lemma: ${r.lemma}; ${r.total} uses`) + [head.join(","), ...lines].join("\n"), `patterns_${r.lemma}.csv`);
 }
 
 // ------------------------------------------------------------------ shell nouns
@@ -139,7 +139,7 @@ function exportShell() {
   const head = ["noun", "pattern", "family", "freq", "noun_total", "pct_of_noun", rfTag() === "pm" ? "per_million" : rfTag(), "docs", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_${rfTag()}`, `${g.label}_pct_of_noun`]), "cql"];
   const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
   const lines = r.rows.map(x => [x.noun, x.pattern, x.family, x.n, x.noun_total, x.pct_noun, rf(x.pm), x.docs, ...(x.groups || []).flatMap(g => [g.n, rf(g.pm), g.pct_noun]), x.cql].map(q).join(","));
-  download(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }), "shell_noun_patterns.csv");
+  saveCsv(csvNote(r) + [head.join(","), ...lines].join("\n"), "shell_noun_patterns.csv");
 }
 
 // ------------------------------------------------------------------ duplicates

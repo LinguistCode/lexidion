@@ -201,6 +201,34 @@ def test_every_tool_page_after_a_change_of_corpus(page):
     assert page.is_disabled("#wl-csv")
 
 
+def test_downloads_say_what_they_hold(page):
+    """The first line of a CSV: query, subcorpus and filter of the table shown, not of the controls."""
+    import csv
+    from pathlib import Path
+    _query(page)
+    page.evaluate("""id => { setSubc(id); S.filter = { mode: 'neg', attr: 'lc', value: 'war', left: 3, right: 2 };
+        $('#c-minab').value = 1; $('#c-minb').value = 1; }""", page.ids["Early"])
+    page.evaluate("async () => { await runFreq(); await runColl(); await runTime(); }")
+    page.evaluate("() => { setSubc(''); S.filter = null; }")
+    for hash_, btn in (("freq", "#fr-csv"), ("coll", "#c-csv"), ("time", "#t-csv")):
+        with page.expect_download() as dl:
+            page.evaluate("b => $(b).click()", btn)
+        raw = Path(dl.value.path()).read_bytes()
+        assert raw.startswith(b"\xef\xbb\xbf# Random corpus | query: "), hash_
+        note, *rows = raw.decode("utf-8-sig").splitlines()
+        assert '"fear' in note and "| subcorpus: Early | filter: not containing lc “war” (3L 2R) |" in note, note
+        assert "per million" in note
+        rows = list(csv.reader(rows))
+        assert len(rows) > 1 and len({len(r) for r in rows}) == 1
+
+
+def test_files_not_in_utf8_are_listed_in_corpus_info(page):
+    page.evaluate("async () => { S.info.encodings = { 'Windows-1252': ['old/a.txt', 'b.txt'] }; $('#info-body').prepend(encodingsCard()); location.hash = '#info'; }")
+    page.wait_for_selector("#page-info.on")
+    text = page.inner_text(".info-unmatched")
+    assert "2 files read as Windows-1252" in text and "old/a.txt" in text
+
+
 # last: serve() replaces the module that the server of `site` runs
 def test_the_corpora_page_is_filled_when_its_script_comes_last(browser, tmp_path):  # noqa: F811
     """The list of corpora is answered before manage.js is there: the first-run page stayed empty."""

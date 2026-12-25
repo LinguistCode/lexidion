@@ -18,7 +18,7 @@ nested in larger units (chapters in works, works in authors).
 **File-name dates.** A year is any number 1000–2099 that is not glued to a preceding letter or
 digit (`Balzac_1835.txt` → 1835; `ch2003.txt` → nothing). A full date is a year followed by a
 month and a day (`1862-04-03`, `1862_04_03`, `18620403`) that exists in the calendar.
-`--no-filename-dates` turns this off. A `date` from the CSV or the vertical file in the form
+`--no-filename-dates` turns this off. The `id` of a vertical file is not read this way when it is only digits. A `date` from the CSV or the vertical file in the form
 YYYY, YYYY-MM or YYYY-MM-DD sets `year`.
 
 **`--doc-struct`.** In `<doc author="Hugo" title="Les Misérables"> <chapter n="1"> … </chapter> … </doc>`,

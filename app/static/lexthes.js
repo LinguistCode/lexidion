@@ -218,7 +218,7 @@ function exportThes() {
   const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
   const lines = ["group,rank,word,pos,similarity,frequency,shared_collocates"];
   r.groups.forEach(g => (g.rows || []).forEach((x, i) => lines.push([g.label, i + 1, x.word, x.pos, x.sim, x.freq, x.shared.join(" ")].map(q).join(","))));
-  download(new Blob([`# similar words to ${r.lemma}; window ${r.window}; min. frequency ${r.min_freq}\n` + lines.join("\n")], { type: "text/csv" }), `similar_${r.lemma}.csv`);
+  saveCsv(csvNote(r, `similar words to ${r.lemma}`, `window ${r.window}`, `min. frequency ${r.min_freq}`) + lines.join("\n"), `similar_${r.lemma}.csv`);
 }
 
 // ------------------------------------------------------------------ wiring

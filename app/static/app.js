@@ -137,6 +137,15 @@ function download(blob, name) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// a CSV made in the browser; the byte order mark makes Excel read it as UTF-8
+const saveCsv = (text, name) => download(new Blob(["\ufeff" + text], { type: "text/csv" }), name);
+// the first line of a table's CSV: what the result was computed on (res._ask), then other settings
+function csvNote(res, ...more) {
+  const q = res._ask, flt = filterChain(q.filter).map(f => `${filterKind(f)} ${filterText(f)}`).join("; ") || "none";
+  return "# " + [S.info.name, ...(res.cql ? [`query: ${res.cql}`] : []), `subcorpus: ${q.subName}`, ...(res.cql || res.series ? [`filter: ${flt}`] : []),
+    ...more].filter(Boolean).join(" | ").replace(/\s*[\r\n]+\s*/g, " ") + "\n";
+}
+const csvBase = u => `relative frequencies ${rfLong()} ${unitLabel(u)}`;
 const csvCell = v => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function csvOf(cols, rows) {
   const esc = csvCell;
@@ -1323,7 +1332,7 @@ function exportCollGroups() {
   if (!res) return;
   const head = ["collocate", ...res.groups.flatMap(g => [`${g.label}_f`, `${g.label}_${res.sort}`, `${g.label}_LL`, `${g.label}_p`, `${g.label}_LogRatio`]), "key_for"];
   const lines = res.rows.map(r => [r.item, ...r.groups.flatMap(g => [g.f_ab, g.score ?? "", g.ll ?? "", g.p ?? "", g.log_ratio ?? ""]), r.key_for || ""].map(csvCell).join(","));
-  download(new Blob([`# query: ${res.cql}; Bonferroni alpha ${res.alpha}\n` + [head.map(csvCell).join(","), ...lines].join("\n")], { type: "text/csv" }), "collocates_by_group.csv");
+  saveCsv(csvNote(res, `Bonferroni alpha ${res.alpha}`) + [head.map(csvCell).join(","), ...lines].join("\n"), "collocates_by_group.csv");
 }
 
 // ------------------------------------------------------------------ compare groups
@@ -1486,7 +1495,7 @@ function exportCmp() {
   const RF = { pm_a: `${rfTag()}_a`, pm_b: `${rfTag()}_b`, mean_a: `mean_${rfTag()}_a`, mean_b: `mean_${rfTag()}_b`, median_a: `median_${rfTag()}_a`, median_b: `median_${rfTag()}_b` };
   const csv = [cols.map(c => RF[c] || c).join(","), ...r.pairs.map(p => cols.map(c => csvCell(RF[c] ? rf(p[c]) : p[c])).join(","))].join("\n");
   const g = csvOf(S.tables["cmp-groups"].cols, S.tables["cmp-groups"].rows);
-  download(new Blob([`# query: ${r.cql}\n# relative frequencies ${rfLong()} ${unitLabel(r.unit)}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");
+  saveCsv(`${csvNote(r, csvBase(r.unit))}# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`, "compare_groups.csv");
 }
 
 // ------------------------------------------------------------------ lexical diversity
@@ -1596,7 +1605,7 @@ function exportDiv() {
   const g = csvOf(S.tables["dv-groups"].cols, S.tables["dv-groups"].rows);
   const d = csvOf(S.tables["dv-docs"].cols, r.docs);
   const p = S.tables["dv-pairs"] ? csvOf(S.tables["dv-pairs"].cols, S.tables["dv-pairs"].rows) : "";
-  download(new Blob([`# lexical diversity: types = ${r.attr}, tokens = ${r.unit}, MATTR window = ${r.window}\n# groups\n${g}\n\n# pairwise (${S.dvMetric || "mattr"})\n${p}\n\n# documents\n${d}\n`], { type: "text/csv" }), "lexical_diversity.csv");
+  saveCsv(`${csvNote(r, `lexical diversity: types = ${r.attr}, tokens = ${r.unit}, MATTR window = ${r.window}`)}# groups\n${g}\n\n# pairwise (${S.dvMetric || "mattr"})\n${p}\n\n# documents\n${d}\n`, "lexical_diversity.csv");
 }
 
 // ------------------------------------------------------------------ over time
@@ -1894,6 +1903,11 @@ function renderKw(res, body) {
   renderTable("kw-table", cols, res.rows, { empty: "No significant keywords with these settings" });
   $("#kw-csv").disabled = !res.rows.length;
 }
+function kwNote(res, body) {
+  return `# ${S.info.name} | focus: ${res.focus_name} (${res.focus_size}) | reference: ${res.ref_name} (${res.ref_size}) | ` +
+    (res.basis === "texts" ? "counted: documents" : csvBase(body.unit)) + ` | direction: ${body.direction} | min. frequency ${body.min_freq} | p <= ${body.p_max}` +
+    `${body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${res.n_tests} tests)` : ""}${body.item_regex ? ` | filter: ${body.item_regex}` : ""}\n`;
+}
 function syncRefType() {
   const t = $("#kw-reftype").value;
   $("#kw-refsub").hidden = t !== "subcorpus";
@@ -2025,6 +2039,7 @@ async function loadInfo() {
     ...(I.problems?.length ? [el("div", { class: "card pad info-unmatched", role: "alert" }, el("h2", {}, "A file of this corpus is damaged"),
       ...I.problems.map(p => el("p", {}, p + "."))) ] : []),
     metadataTableCard(),
+    encodingsCard(),
     ex.docs ? el("p", { class: "hint" }, `${fmtInt(ex.docs)} documents (${fmtInt(ex.tokens)} tokens) are excluded (see Duplicates) and left out of the figures below, except the tables by attribute.`) : "",
     el("div", { class: "info-stats" }, ...[["Tokens", I.tokens - ex.tokens], ["Words (no punctuation)", I.units.words - (ex.units?.words || 0)], ["Words, no numbers", I.units.nopunctnum - (ex.units?.nopunctnum || 0)],
       ["Letter-only words (is_alpha)", I.units.alpha - (ex.units?.alpha || 0)], ["Documents", I.docs - ex.docs], ["Sentences", I.sentences]]
@@ -2057,6 +2072,16 @@ function metadataTableCard() {
       " value is the document's file name exactly (with or without its extension, or its path in the folder). Correct the table or the file names and build the corpus again."),
     ...(docs.length ? [list(docs, `${fmtInt(docs.length)} ${docs.length === 1 ? "document has" : "documents have"} no row: their table attributes are empty, shown as (none)`)] : []),
     ...(rows.length ? [list(rows, `${fmtInt(rows.length)} ${rows.length === 1 ? "row matches" : "rows match"} no document (file values)`)] : []));
+}
+
+// text files not read as UTF-8 at the build (meta.json encodings, annotation/textio.py)
+function encodingsCard() {
+  const enc = Object.entries(S.info.encodings || {});
+  if (!enc.length) return "";
+  return el("div", { class: "card pad info-unmatched", role: "note" }, el("h2", {}, "Files that are not in UTF-8"),
+    el("p", { class: "hint" }, "Windows-1252 (Western European) is a guess: check the accents of these documents in the concordance. If they are wrong, save the files as UTF-8 and build the corpus again."),
+    ...enc.map(([name, files]) => el("details", { open: files.length <= 20 }, el("summary", {}, `${fmtInt(files.length)} ${files.length === 1 ? "file" : "files"} read as ${name}`),
+      el("ul", { class: "info-unmatched-list" }, files.map(x => el("li", {}, el("code", {}, x)))))));
 }
 
 // documents and tokens for each value of one attribute at a time: a list of the attributes, then a
@@ -2343,12 +2368,12 @@ function init() {
   $("#u-run").addEventListener("click", runUfa);
   $("#t-attr").addEventListener("change", syncTimeOpts);
   $("#t-gran").addEventListener("change", syncTimeOpts);
-  $("#t-csv").addEventListener("click", () => { const t = S.tables["t-table"]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), "over_time.csv"); });
+  $("#t-csv").addEventListener("click", () => { const t = S.tables["t-table"]; if (t) saveCsv(csvNote(S.timeRes, csvBase(S.timeRes.unit), `periods: ${S.timeRes.time_attr}`) + csvOf(t.cols, t.rows), "over_time.csv"); });
   $("#u-csv").addEventListener("click", () => {
     const r = S.ufaRes; if (!r) return;
     const ch = ["from,to,change,overlap,gained,lost", ...r.change.filter(Boolean).map(c => [c.from, c.to, c.change, c.overlap, `"${c.new.join(" ")}"`, `"${c.lost.join(" ")}"`].join(","))].join("\n");
     const cl = csvOf(S.tables["u-table"].cols, S.tables["u-table"].rows);
-    download(new Blob([`# query: ${r.cql} | subcorpus: ${r._ask.subName}\n# periods: ${r.usable_labels.join(" ")}\n${cl}\n\n${ch}\n`], { type: "text/csv" }), "collocate_fluctuation.csv");
+    saveCsv(`${csvNote(r)}# periods: ${r.usable_labels.join(" ")}\n${cl}\n\n${ch}\n`, "collocate_fluctuation.csv");
   });
   $("#cmp-csv").addEventListener("click", exportCmp);
   $("#cmp-by").addEventListener("change", () => { $("#cmp-subcs").hidden = $("#cmp-by").value !== "__subc"; });
@@ -2374,8 +2399,9 @@ function init() {
     $(btn).addEventListener("click", () => {
       const t = S.tables[tbl];
       if (!t) return;
-      const head = tbl === "c-table" && S.collRes ? `# query: ${S.collRes.cql}; CPN (Brezina, McEnery & Wattam 2015): ${S.collRes.cpn}\n` : "";
-      download(new Blob([head + csvOf(t.cols, t.rows)], { type: "text/csv" }), name);
+      const head = tbl === "c-table" ? csvNote(S.collRes, csvBase(S.collRes._ask.unit), `CPN (Brezina, McEnery & Wattam 2015): ${S.collRes.cpn}`)
+        : tbl === "fr-table" ? csvNote(S.freqRes[0], csvBase(S.freqRes[0]._ask.unit)) : kwNote(...S.kwRes);
+      saveCsv(head + csvOf(t.cols, t.rows), name);
     });
   }
   subcBind();

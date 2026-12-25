@@ -20,12 +20,13 @@ them in meta.json (`metadata_table`), shown in Corpus info.
 """
 from __future__ import annotations
 
-import csv
 import datetime
 import re
 import sys
 import unicodedata
 from pathlib import PurePosixPath
+
+from .textio import read_metadata_rows
 
 DATE_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
 YEAR_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})(?!\d)")
@@ -95,12 +96,11 @@ def name_variants(file: str) -> list[str]:
 
 
 def load_metadata_csv(path) -> MetadataTable:
-    with open(path, newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        reader.fieldnames = [(h or "").strip() for h in reader.fieldnames or []]
-        rows = list(reader)
-    if "file" not in reader.fieldnames:
+    """A CSV as Excel or a script writes it: comma, semicolon or tab; UTF-8, UTF-16 or Windows-1252."""
+    t = read_metadata_rows(path)
+    if "file" not in t["columns"]:
         sys.exit(f"{path}: the CSV needs a header row with a `file` column")
+    rows = [dict(zip(t["columns"], r)) for r in t["rows"]]
     if not rows:
         sys.exit(f"{path}: the CSV has a header but no row")
     out = MetadataTable(PurePosixPath(str(path).replace("\\", "/")).name)

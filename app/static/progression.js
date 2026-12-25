@@ -45,11 +45,11 @@ async function pgRun() {
   showError("");
   const body = pgBody();
   if (body.queries.length > 7) { showError("At most 7 other queries."); return; }
-  const live = latest("pg"), key = pgKey(body);
+  const live = latest("pg"), key = pgKey(body), q = ask();
   try {
     const res = await api("/api/progression", body);
     if (!live()) return;
-    PG.res = res; PG.key = key;
+    res._ask = q; PG.res = res; PG.key = key;
   } catch (e) {
     if (!live()) return;
     PG.res = PG.key = null;                 // not the curves of another query under this one
@@ -146,7 +146,7 @@ function pgCsv() {
   const r = PG.res, view = pgView();
   if (!r) return;
   const N = r.size, G = r.grid, q = s => `"${s.query.replace(/"/g, '""')}"`;
-  const head = [`# progression along the selection: ${fmtInt(N)} ${unitLabel(r.unit)}; ${r.docs} documents in corpus order`];
+  const head = [csvNote(r).trimEnd(), `# progression along the selection: ${fmtInt(N)} ${unitLabel(r.unit)}; ${r.docs} documents in corpus order`];
   let rows;
   if (view === "cumulative") {
     head.push("# cumulative frequency: hits before the position");
@@ -161,7 +161,7 @@ function pgCsv() {
     rows = [["position", ...r.series.map(q)].join(",")];
     for (let k = 0; k < G; k++) rows.push([((k + .5) * N / G).toFixed(1), ...r.series.map(s => s.density ? rf(s.density.values[k]) : "")].join(","));
   }
-  download(new Blob([head.join("\n") + "\n" + rows.join("\n") + "\n"], { type: "text/csv" }), `progression_${view}.csv`);
+  saveCsv(head.join("\n") + "\n" + rows.join("\n") + "\n", `progression_${view}.csv`);
 }
 
 function pgBind() {

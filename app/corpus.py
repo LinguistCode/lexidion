@@ -291,6 +291,7 @@ class Corpus:
             "model": self.meta.get("model"),
             "reannotated_from": self.meta.get("reannotated_from"),
             "metadata_table": self.meta.get("metadata_table"),
+            "encodings": self.meta.get("encodings"),
             "tagset": self.meta.get("tagset"),
             "language": self.meta.get("language"),
             "semantic_tags": self.meta.get("semantic_tags") if "sem" in self.attrs else None,

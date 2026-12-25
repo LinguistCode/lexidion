@@ -22,6 +22,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from annotation import textio
+
 from . import reading, reflist, subcorpora
 from .coding import CoderClash, CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
@@ -787,6 +789,7 @@ def wordlist_csv(r: WordlistReq):
 
     def gen():
         buf = io.StringIO()
+        buf.write("\ufeff")             # Excel reads the file as UTF-8
         w = csv.writer(buf)
         w.writerow([note])
         w.writerow(["item", "frequency", "per_million", "range", "range_pct", "dp", "dp_norm", "sd_per_million",
@@ -1173,10 +1176,7 @@ def lexicons():
 @app.post("/api/lexicons/upload")
 async def lexicon_upload(file: UploadFile = File(...), name: str = ""):
     raw = await file.read()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1")
+    text = textio.decode(raw)[0]
     lex = LEX.create_from_text(name, text, Path(file.filename or "lexicon.txt").name)
     return {"id": lex["id"], "lexicons": LEX.list(), "skipped": lex.get("skipped_multiword", 0)}
 

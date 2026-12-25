@@ -37,6 +37,10 @@ import urllib.robotparser
 from html.parser import HTMLParser
 from pathlib import Path
 
+from .textio import BOMS, decode
+
+BOM_BYTES = tuple(b for b, _ in BOMS)
+
 USER_AGENT = "Lexidion/1.3 (corpus builder; +https://github.com/LinguistCode/corpus-workbench)"
 ROBOTS_AGENT = "Lexidion"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
@@ -171,19 +175,28 @@ class _TextParser(HTMLParser):
         self._flush()
 
 
-def _decode(raw: bytes, charset: str | None) -> str:
-    for enc in (charset, _sniff_charset(raw), "utf-8"):
-        if enc:
-            try:
-                return raw.decode(enc)
-            except (LookupError, UnicodeDecodeError):
-                continue
-    return raw.decode("utf-8", errors="replace")
+def _decode(raw: bytes, charset: str | None) -> tuple[str, str | None]:
+    """(text, encoding when it had to be guessed): the byte-order mark, else the charset of the HTTP
+    header, else that of the page's <meta>, else a guess (textio.py)."""
+    if not raw.startswith(BOM_BYTES):
+        for enc in (charset, _sniff_charset(raw)):
+            if enc:
+                # WHATWG Encoding Standard: these labels mean Windows-1252; and a <meta> that can be read
+                # as ASCII is not in UTF-16
+                low = enc.lower()
+                enc = "cp1252" if low in ("iso-8859-1", "latin1", "latin-1", "iso8859-1", "us-ascii", "ascii") else enc
+                if low.startswith("utf-16") and b"\0" not in raw[:4096]:
+                    enc = "utf-8"
+                try:
+                    # five bytes are undefined in Windows-1252: no reason to give the declaration up
+                    return raw.decode(enc, errors="replace" if enc.lower() in ("cp1252", "windows-1252") else "strict"), None
+                except (LookupError, UnicodeDecodeError):
+                    continue
+    text, enc = decode(raw)
+    return text, None if enc == "utf-8" or raw.startswith(BOM_BYTES) else enc
 
 
 def _sniff_charset(raw: bytes) -> str | None:
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return "utf-8-sig"
     m = re.search(rb"""<meta[^>]+charset=["']?([\w-]+)""", raw[:4096], re.I)
     return m.group(1).decode("ascii") if m else None
 
@@ -202,7 +215,8 @@ def _iso_date(values) -> str:
 def html_text(raw: bytes, charset: str | None = None) -> dict:
     """title, paragraphs, links (as written in the page), lang, date and base of an HTML page."""
     p = _TextParser()
-    p.feed(_decode(raw, charset))
+    text, guessed = _decode(raw, charset)
+    p.feed(text)
     p.close()
     if any(m for _, m, _ in p.blocks):
         kept = [t for t, m, _ in p.blocks if m]
@@ -212,7 +226,7 @@ def html_text(raw: bytes, charset: str | None = None) -> dict:
         kept = [t for t, _, _ in p.blocks]
     title = " ".join(p.title.split()) or " ".join(p.h1.split())
     return {"title": title, "paragraphs": [" ".join(t.split()) for t in kept], "links": p.links,
-            "lang": p.lang.split("-")[0].lower(), "date": _iso_date(p.meta_dates + p.time_dates), "base": p.base}
+            "lang": p.lang.split("-")[0].lower(), "date": _iso_date(p.meta_dates + p.time_dates), "base": p.base, "guessed": guessed}
 
 
 # --------------------------------------------------------------------------- download

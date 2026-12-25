@@ -237,7 +237,7 @@ def test_word_list_page(server, browser, tmp_path):
     total = int(re.search(r"([\d,]+) listed", page.text_content("#wl-summary")).group(1).replace(",", ""))
     with page.expect_download() as dl:
         page.click("#wl-csv")
-    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8"))))
+    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8-sig"))))
     assert rows[0][0].startswith("# ") and len(rows) == total + 2
     assert rows[2][0] == item and int(rows[2][1]) == freq
     # concordance of the first n-gram
@@ -291,7 +291,7 @@ def test_collocation_measures_cut_off_and_cpn(server, browser):
     assert vals and min(vals) >= 4 and vals == sorted(vals, reverse=True)
     with page.expect_download() as dl:
         page.click("#c-csv")
-    text = Path(dl.value.path()).read_text(encoding="utf-8")
+    text = Path(dl.value.path()).read_text(encoding="utf-8-sig")
     first, header = text.splitlines()[:2]
     assert "CPN (Brezina, McEnery & Wattam 2015): 4a-MI2(4), L5-R5, C1-NC1" in first
     for k in ("MU", "MI2", "z-score", "Dice", "Log Ratio", "MS", "ΔP coll.|node", "ΔP node|coll."):
@@ -302,7 +302,7 @@ def test_collocation_measures_cut_off_and_cpn(server, browser):
     assert "MI2" in page.text_content("#net-side")
     with page.expect_download() as dl:
         page.click("#n-svg")
-    assert "CPN: 4a-MI2(4)" in Path(dl.value.path()).read_text(encoding="utf-8")
+    assert "CPN: 4a-MI2(4)" in Path(dl.value.path()).read_text(encoding="utf-8-sig")
     assert errors == []
     ctx.close()
 
@@ -373,8 +373,8 @@ def test_frequency_progression_views(server, browser):
     assert len(sent) == 2 and page.locator("svg.prog-plot line[stroke-dasharray]").count() == 1
     with page.expect_download() as dl:
         page.click("#fr-pcsv")
-    lines = Path(dl.value.path()).read_text(encoding="utf-8").splitlines()
-    assert lines[2] == 'position,"fear","hope","war"' and lines[3].startswith("0.0,0,0,0") and len(lines) == 3 + 1001
+    lines = Path(dl.value.path()).read_text(encoding="utf-8-sig").splitlines()
+    assert lines[3] == 'position,"fear","hope","war"' and lines[4].startswith("0.0,0,0,0") and len(lines) == 4 + 1001
     page.select_option("#fr-pview", "density")
     page.wait_for_selector(".prog-key")
     assert "Silverman's rule of thumb" in page.text_content(".prog-legend") and page.is_visible("#fr-bw")
@@ -442,7 +442,7 @@ def test_export_card(server, browser):
     with page.expect_download() as dl:
         page.click("#ex-go")
     assert dl.value.suggested_filename == "random-corpus.vert"
-    v = Path(dl.value.path()).read_text(encoding="utf-8")
+    v = Path(dl.value.path()).read_text(encoding="utf-8-sig")
     assert v.startswith('<doc id="d1" file="A/2000_000.txt"') and v.count("<doc ") == 61
     page.select_option("#ex-format", "xml")
     assert page.is_hidden("#ex-struct") and "LancsBox" in page.text_content("#ex-help")
@@ -1757,7 +1757,7 @@ def test_correspondence_analysis_page(server, browser):
     assert "Axis 2" in page.text_content("#cor-map svg")
     with page.expect_download() as dl:
         page.click("#cor-csv")
-    text = Path(dl.value.path()).read_text(encoding="utf-8")
+    text = Path(dl.value.path()).read_text(encoding="utf-8-sig")
     assert "# eigenvalues" in text and "# columns" in text and "# rows" in text
     assert "2019,1," in text and "fact,1," in text
     # two columns: a single axis, drawn as a line

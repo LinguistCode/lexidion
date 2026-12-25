@@ -347,7 +347,7 @@ function caCsv() {
     "# columns", line(head), ...res.cols.map((p, i) => pt(p, false, cl && cl.of === "cols" ? cl.clusters[i] : null)), ...res.cols_sup.map(p => pt(p, true)), "",
     "# rows", line(head), ...res.rows.map((p, i) => pt(p, false, cl && cl.of === "rows" ? cl.clusters[i] : null)), ...res.rows_sup.map(p => pt(p, true)), "",
   ];
-  download(new Blob([out.join("\n")], { type: "text/csv" }), "correspondence_analysis.csv");
+  saveCsv(out.join("\n"), "correspondence_analysis.csv");
 }
 
 function caBind() {

@@ -231,6 +231,7 @@ def test_a_number_that_is_not_finite_is_no_number():
     (b'"a,b",5\n#total,1000\n', [("a,b", 5)], 1000),
     ("été\t5\n".encode("cp1252"), [("été", 5)], None),
     ("été\t5\n".encode("utf-16"), [("été", 5)], None),
+    (b'\xef\xbb\xbf"# My corpus, 2 | N = 9"\nitem,frequency,per_million,arf\nthe,500,9.5,3\n', [("the", 500)], None),   # our own CSV
     (b"x\t-4\ny\tnan\nz\t2\n", [("z", 2)], None),
 ])
 def test_reference_list_formats(raw, items, total):
