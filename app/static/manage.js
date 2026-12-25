@@ -5,7 +5,7 @@
 // of the Settings page. Uses $, $$, el, api, fmtInt,
 // showError, loadCorpora, loadInfo, switchCorpus and setPage from app.js.
 
-const MG = { status: null, jobs: [], timer: null, open: new Set(), logs: {}, tab: "text", inspectTimers: {}, known: {}, filled: false };
+const MG = { status: null, jobs: [], timer: null, open: new Set(), logs: {}, tab: "text", inspectTimers: {}, inspectSeq: {}, known: {}, filled: false };
 const ACTIVE = new Set(["queued", "running"]);
 const hasBridge = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick);
 
@@ -28,7 +28,7 @@ async function mgRefresh() {
   mgFillSettings();
   if (typeof upRender === "function") upRender();
   mgReannFill();
-  mgRenderTable();
+  if (!$("#mg-table .mg-rename, #mg-table .mg-confirm")) mgRenderTable();     // not over a name being typed
   mgFillCompare();
   if (st.enabled) await mgPoll();
 }
@@ -79,7 +79,7 @@ function mgActions(r, manage, busy) {
       const save = async () => {
         const name = inp.value.trim();
         if (!name || name === r.name) { reset(); return; }
-        try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, { name }, "PUT"); await mgCorporaChanged(); }
+        try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, { name }, "PUT"); reset(); await mgCorporaChanged([r.id]); }
         catch (e) { showError(e.message); reset(); }
       };
       inp.addEventListener("keydown", e => { if (e.key === "Enter") save(); if (e.key === "Escape") reset(); });
@@ -91,7 +91,7 @@ function mgActions(r, manage, busy) {
     manage ? el("button", { type: "button", class: "btn small mg-danger", disabled: busy, onclick: () => {
       box.replaceChildren(el("span", { class: "mg-confirm" }, `Delete “${r.name}” and its subcorpora for good?`),
         el("button", { type: "button", class: "btn small mg-danger-solid", onclick: async () => {
-          try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, null, "DELETE"); await mgCorporaChanged(r.id); }
+          try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, null, "DELETE"); reset(); await mgCorporaChanged([r.id], true); }
           catch (e) { showError(e.message); reset(); }
         } }, "Delete"),
         el("button", { type: "button", class: "btn small", onclick: reset }, "Keep"));
@@ -102,15 +102,19 @@ function mgActions(r, manage, busy) {
 }
 
 // after a corpus was created, replaced, renamed or deleted
-async function mgCorporaChanged(deleted) {
+// ids: these corpora; the open one is loaded again only if it is among them (replaced: its results
+// are out of date)
+async function mgCorporaChanged(ids = [], reload = false) {
   const before = S.corpus;
   await loadCorpora();
   if (!S.corpora.length) {
-    S.corpus = null; S.info = null;
+    S.corpus = null; S.info = null; S.gen++;
     $("#corpus-size").textContent = "no corpus";
-  } else if (S.corpus !== before || deleted === before) {
+  } else if (S.corpus !== before || (reload && ids.includes(before))) {
+    if (typeof PT !== "undefined") PT.builtFor = null;
+    if (typeof LX !== "undefined") LX.builtFor = null;
     await switchCorpus(S.corpus);
-  } else if (S.corpus) {
+  } else if (!S.info || ids.includes(before)) {
     await loadInfo();
   }
   if (S.page === "corpora") await mgRefresh();
@@ -177,15 +181,20 @@ async function mgPoll() {
   let res;
   try { res = await api("/api/manage/jobs", null, null, { quiet: true }); } catch { MG.timer = setTimeout(mgPoll, 3000); return; }
   MG.jobs = res.jobs;
-  let changed = false;
+  const changed = [];
+  let ended = false;
   for (const j of MG.jobs) {
     const prev = MG.known[j.id];
-    if (prev && ACTIVE.has(prev) && j.status === "done" && j.corpus) changed = true;
+    if (prev && ACTIVE.has(prev) && !ACTIVE.has(j.status)) {
+      ended = true;
+      if (j.status === "done" && j.corpus) changed.push(j.corpus);
+    }
     MG.known[j.id] = j.status;
     if (MG.open.has(j.id)) await mgFetchLog(j.id);
   }
   mgRenderJobs();
-  if (changed) await mgCorporaChanged();
+  if (changed.length) await mgCorporaChanged(changed, true);
+  else if (ended && S.page === "corpora") await mgRefresh();     // its buttons can be used again
   if (MG.jobs.some(j => ACTIVE.has(j.status))) MG.timer = setTimeout(mgPoll, 1000);
 }
 
@@ -337,6 +346,8 @@ function mgSetTab(t) {
 
 function mgInspect(kind, input, out) {
   clearTimeout(MG.inspectTimers[kind]);
+  const n = MG.inspectSeq[kind] = (MG.inspectSeq[kind] || 0) + 1;       // only the last path typed
+  if (kind === "table") for (const x of ["#mg-text-col", "#mg-id-col"]) $(x).replaceChildren();   // the columns of another file
   MG.inspectTimers[kind] = setTimeout(async () => {
     const path = $(input).value.trim();
     const o = $(out);
@@ -344,6 +355,7 @@ function mgInspect(kind, input, out) {
     if (!path) { o.textContent = ""; return; }
     try {
       const r = await api("/api/manage/inspect", { kind, path }, null, { quiet: true });
+      if (n !== MG.inspectSeq[kind]) return;
       if (kind === "text") {
         const types = Object.entries(r.types || {}).map(([k, n]) => `${fmtInt(n)} .${k}`).join(", ");
         o.textContent = r.files ? `${fmtInt(r.files)} file${r.files > 1 ? "s" : ""} (${types}; ${fmtBytes(r.bytes)})` + (r.depth ? `, in up to ${r.depth} sub-folder level${r.depth > 1 ? "s" : ""}` : "") +
@@ -380,7 +392,7 @@ function mgInspect(kind, input, out) {
           : `No "file" column (columns: ${r.columns.join(", ") || "none"}): the first row must name the columns, one of them "file".`;
         if (!r.has_file) o.classList.add("bad");
       }
-    } catch (e) { o.textContent = e.message; o.classList.add("bad"); }
+    } catch (e) { if (n === MG.inspectSeq[kind]) { o.textContent = e.message; o.classList.add("bad"); } }
   }, 350);
 }
 

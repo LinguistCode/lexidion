@@ -148,6 +148,8 @@ def _move_dir(src: Path, dst: Path, tmp_root: Path):
     """Move a folder without ever showing a half-copied corpus at `dst`: a rename on the same drive;
     across drives, a copy into `tmp_root` (a hidden folder of the data folder, which the app never
     lists), renamed into place when complete, then the source removed."""
+    if dst.is_dir() and any(dst.iterdir()):
+        raise ValueError(f"There is already a folder {dst}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
         _retry(lambda: os.replace(src, dst))

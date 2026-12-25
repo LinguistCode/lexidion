@@ -20,6 +20,7 @@ CORPUS_UPDATE_API replaces the GitHub address (tests).
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -39,6 +40,7 @@ ASSET_PREFIX = "Lexidion-Setup-"
 LEGACY_ASSET_PREFIX = "CorpusWorkbench-Setup-"   # installers downloaded by versions <= 1.3.1
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 20
+RETRY_SECONDS = 15 * 60            # after a failed check
 CACHE_SECONDS = 6 * 3600          # automatic checks: at most one request to GitHub per 6 hours
 VERSION_RE = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
 
@@ -83,7 +85,7 @@ def _get_json(url: str) -> dict:
         if ex.code in (403, 429):
             raise UpdateError("GitHub refused the request for now (too many requests); try again in an hour") from None
         raise UpdateError(f"GitHub answered {ex.code} {ex.reason}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as ex:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as ex:
         reason = getattr(ex, "reason", ex)
         raise UpdateError(f"Could not reach GitHub ({reason}). Check the internet connection.") from None
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -147,7 +149,7 @@ class Updater:
     # ------------------------------------------------------------------ check
     def check(self, force: bool = False) -> dict:
         with self.lock:
-            if force or self.info is None or time.time() - self.checked > CACHE_SECONDS:
+            if force or time.time() - self.checked > (RETRY_SECONDS if self.error else CACHE_SECONDS):
                 try:
                     self.info = check(self.current)
                     self.error = None

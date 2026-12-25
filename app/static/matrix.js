@@ -11,8 +11,8 @@ function matrixCard() {
   const by = el("select", { id: "mx-by" });
   fillGroupSelect(by, Infinity, { keep: false });
   by.insertBefore(el("option", { value: "__doc" }, "each document"), by.querySelector("option[value=__subc]"));
-  const subcs = el("div", { id: "mx-subcs", class: "vchips", hidden: true },
-    ...((I.subcorpora || []).length ? I.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
+  const subcs = el("div", { id: "mx-subcs", class: "vchips", hidden: true });
+  subcTicks(subcs);
   const attr = el("select", { id: "mx-attr" }, ...MX_ATTRS.map(([v, l]) => el("option", { value: v }, l)),
     ...(hasSem() ? [el("option", { value: "sem" }, "semantic tags (USAS)")] : []));
   const unitSel = el("select", { id: "mx-unit" }, ...Object.entries({ tokens: "all tokens", words: "words (no punctuation)", nopunctnum: "words, no numbers", alpha: "letters only (is_alpha)" })

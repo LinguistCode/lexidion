@@ -74,7 +74,9 @@ negative filters):
   document (the node itself is not searched).
 
 The filter applies to everything computed from the query afterwards: frequency, collocations,
-groups, time, coding. A chip shows it; × removes it. The **P** and **N** buttons of the
+groups, time, coding. A chip shows it; × removes it. The **P** buttons of
+[Frequency](frequency.md) add a second filter to it when they need one (the lines of one form of the
+node), with its own chip; both apply. The **P** and **N** buttons of the
 [Collocations](collocations.md) table set such a filter for you.
 
 ### Sample

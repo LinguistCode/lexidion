@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import reading
+from . import reading, reflist, subcorpora
 from .coding import CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
@@ -224,7 +224,7 @@ async def basic_auth(request: Request, call_next):
         if header.lower().startswith("basic "):
             try:
                 _, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
-                ok = secrets.compare_digest(pw, PASSWORD)
+                ok = secrets.compare_digest(pw.encode("utf-8"), PASSWORD.encode("utf-8"))   # str: ASCII only
             except Exception:  # noqa: BLE001
                 ok = False
         if not ok:
@@ -243,6 +243,11 @@ async def _value_error(_, ex):
 
 
 # ---------------------------------------------------------------- models
+class NodeForm(BaseModel):
+    attr: str = "lc"
+    value: str
+
+
 class Filter(BaseModel):
     mode: str = "pos"
     attr: str = "lemma"
@@ -250,6 +255,11 @@ class Filter(BaseModel):
     left: int = 5
     right: int = 5
     icase: bool = False
+    node: NodeForm | None = None   # instead of value: only the hits of this form (a row of Frequency by node)
+    prev: "Filter | None" = None   # a filter applied before this one
+
+    def active(self) -> bool:
+        return bool(self.value or self.node or (self.prev and self.prev.active()))
 
 
 class Q(BaseModel):
@@ -266,7 +276,7 @@ class Q(BaseModel):
         return Corpus.build_cql(self.query, self.qtype, self.match_case)
 
     def flt(self):
-        return self.filter.model_dump() if self.filter and self.filter.value else None
+        return self.filter.model_dump() if self.filter and self.filter.active() else None
 
 
 class KwicReq(Q):
@@ -310,8 +320,8 @@ class CollReq(Q):
     right: int = Field(5, ge=0, le=20)
     within_s: bool = True
     exclude_punct: bool = True
-    min_fab: int = 3
-    min_fb: int = 3
+    min_fab: int = Field(3, ge=0)
+    min_fb: int = Field(3, ge=0)
     sort: str = "logdice"
     limit: int = Field(200, le=2000)
     expected: Literal["ske", "span"] = "ske"
@@ -328,11 +338,11 @@ class KwReq(BaseModel):
     ref_lowercase: bool = True
     attr: str = "lc"
     unit: str = "nopunctnum"     # which tokens are counted: tokens | words | nopunctnum | alpha
-    min_freq: int = 5
+    min_freq: int = Field(5, ge=0)
     item_regex: str = ""
     sm_n: float = 1.0
     sort: str = "ll"
-    direction: str = "positive"
+    direction: Literal["positive", "negative", "both"] = "positive"
     p_max: float = 0.05
     bonferroni: bool = True
     limit: int = Field(500, le=10000)
@@ -567,7 +577,8 @@ def kwic_csv(r: KwicReq):
         buf = io.StringIO()
         w = csv.writer(buf)
         if smp:
-            w.writerow([f"# {sample_note(smp)} | query: {r.cql()} | subcorpus: {c.subcorpus_name(r.subcorpus)}"])
+            query = " ".join(r.cql().splitlines())       # the note stays on one line
+            w.writerow([f"# {sample_note(smp)} | query: {query} | subcorpus: {c.subcorpus_name(r.subcorpus)}"])
         w.writerow(KWIC_COLUMNS)
         for row in kwic_rows(c, rows):
             w.writerow(row)
@@ -593,6 +604,14 @@ def sort_note(sort: str, attr: str) -> str:
 
 def filter_note(f: dict | None) -> str:
     if not f:
+        return "none"
+    prev = filter_note(f.get("prev"))
+    if prev != "none":
+        last = filter_note({**f, "prev": None})
+        return prev if last == "none" else f"{prev}; then {last}"
+    if f.get("node"):
+        return f"keep the hits whose {f['node']['attr']} is “{f['node']['value']}”"
+    if not f.get("value"):
         return "none"
     return (f"{'keep' if f.get('mode', 'pos') == 'pos' else 'remove'} lines with {f.get('attr', 'lemma')} matching "
             f"/{f['value']}/{' (ignoring case)' if f.get('icase') else ''} within {f.get('left', 5)} tokens to the "
@@ -917,7 +936,7 @@ def ufa(r: UfaReq):
     t = time.time()
     res = c.fluctuation(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.time_attr, r.granularity, r.bin_size,
                         r.attr, r.left, r.right, r.within_s, r.exclude_punct, r.stat, r.top_n, r.min_fab,
-                        r.min_node, r.frac, r.unit, r.expected)
+                        r.min_node, r.frac, r.unit, r.expected, r.min_size)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -960,17 +979,28 @@ def rename_subcorpus(sid: str, r: RenameReq):
 def split_subcorpora(r: SplitReq):
     c = registry.get(r.corpus)
     attr = next((a for a in c.info()["doc_attrs"] if a["name"] == r.attr), None)
-    if not attr or not attr["values"]:
-        raise ValueError(f"Cannot split on {r.attr}")
-    existing = {s["name"].casefold() for s in c.subcorpora}
+    if not attr:
+        raise ValueError(f"This corpus has no document attribute {r.attr!r}" if r.attr else "Choose an attribute")
+    if not attr["values"]:
+        raise ValueError(f"{attr['label']} has too many different values (or none) to make one subcorpus of each")
+    names = {s["name"].casefold() for s in c.subcorpora}
+    done = [s.get("filters") for s in c.subcorpora if not (s.get("ranges") or s.get("dates") or s.get("docs"))]
+    skipped = []
     for v in attr["values"]:
-        name = f"{r.attr}: {v}"
-        if name.casefold() not in existing:
-            try:
-                c.save_subcorpus(name, {r.attr: [str(v)]}, {})
-            except ValueError:
-                pass          # every document with this value is excluded (Duplicates page)
-    return {"subcorpora": c.list_subcorpora()}
+        filters = {r.attr: [str(v)]}
+        if filters in done:
+            continue
+        full = " ".join(f"{r.attr}: {v}".split())
+        name, k = subcorpora.shorten(full), 1
+        while name.casefold() in names:          # values that differ in case, or only at the end
+            k += 1
+            name = subcorpora.shorten(full, f" ({k})")
+        try:
+            c.save_subcorpus(name, filters, {})
+            names.add(name.casefold())
+        except ValueError as ex:                 # e.g. all its documents are excluded (Duplicates page)
+            skipped.append({"value": str(v), "reason": str(ex)})
+    return {"subcorpora": c.list_subcorpora(), "skipped": skipped}
 
 
 @app.get("/api/documents")
@@ -995,12 +1025,18 @@ async def upload_reference(file: UploadFile = File(...)):
     name = Path(file.filename or "list.csv").name
     if Path(name).suffix.lower() not in (".csv", ".tsv", ".txt"):
         raise ValueError("Upload a .csv, .tsv or .txt frequency list")
+    raw = await file.read()
+    ref = reflist.parse(raw)
+    if not ref["items"]:
+        raise ValueError("No frequency found in this file: one item per line, then a tab or a comma, then its frequency")
     REF_DIR.mkdir(parents=True, exist_ok=True)
-    (REF_DIR / name).write_bytes(await file.read())
-    for c in registry.loaded.values():
+    tmp = REF_DIR / (name + ".tmp")
+    tmp.write_bytes(raw)
+    tmp.replace(REF_DIR / name)
+    for c in list(registry.loaded.values()):
         c._ref_cache.clear()
     lists = sorted(p.name for p in REF_DIR.iterdir() if p.suffix.lower() in (".csv", ".tsv", ".txt") and p.is_file())
-    return {"reference_lists": lists}
+    return {"reference_lists": lists, "read": len(ref["items"]), "skipped": ref["skipped"]}
 
 
 # ---------------------------------------------------------------- patterns, duplicates

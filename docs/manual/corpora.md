@@ -83,8 +83,9 @@ named `file`, which holds the file name (with or without its extension, or its p
 the folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
 YYYY-MM-DD also sets `year`. Empty cells are ignored.
 
-A row applies to a document only when its `file` value is the document's name exactly, apart from
-the extension: `pickman_s_model` does not match `pickmans_model.txt`, nor `Abc` `abc.txt`. The only
+A row whose `file` value contains a folder (`1862/speech.txt`) applies to that document only; a value
+without a folder applies to every document of that name that has no row of its own.
+It must be the document's name exactly, apart from the extension: `pickman_s_model` does not match `pickmans_model.txt`, nor `Abc` `abc.txt`. The only
 tolerance is Unicode normalisation (NFC), so that a letter typed precomposed (`ï`) matches the same
 letter stored as a base letter plus a combining accent (`i` + `¨`), as macOS writes file names. After
 the build, **Corpus info** lists the documents that found no row (their table attributes are empty,

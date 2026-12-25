@@ -15,15 +15,17 @@ const SC = {
   shown: 300,
   seq: 0, timer: null,
   status: null,           // message kept under the editor after a save
+  kept: [],               // conditions of the definition that no field can show (see scKept)
+  saving: false,          // a save is under way
   dirty: false,           // the definition was changed since the editor opened
 };
 const SC_PAGE = 300;           // documents listed at once (Show more adds as many)
 const SC_FILTER_AT = 12;       // a filter box above value lists longer than this
 
 function subcChanged() {
-  // results computed on a subcorpus whose definition changed must be computed again
-  S.ranFor = { freq: null, coll: null, cmp: null, time: null };
-  S.dvKey = null; S.cgKey = null;
+  // results computed on a subcorpus whose definition changed (or with other metadata settings) must
+  // be computed again: S.defs is part of the key of every result
+  S.defs++;
 }
 function setSubc(v) {
   for (const id of ["#subc", "#subc-form"]) $(id).value = v;
@@ -35,8 +37,11 @@ function refreshSubcLists() {
   if ($("#cmp-by")) buildCmpOptions();
   if ($("#cg-by")) buildCgOptions();
   if ($("#dv-by")) buildDvOptions();
-  for (const id of ["#subc", "#subc-form", "#kw-focus", "#kw-refsub"]) {
+  if ($("#cor-by")) caOptions();
+  if ($("#mx-subcs")) subcTicks($("#mx-subcs"));
+  for (const id of ["#subc", "#subc-form", "#kw-focus", "#kw-refsub", "#mx-subc", "#ex-subc"]) {
     const s = $(id);
+    if (!s) continue;                 // the export cards of Corpus info are made after the lists
     const cur = s.value;
     s.replaceChildren(el("option", { value: "" }, "Whole corpus"), ...scs.map(sc => el("option", { value: sc.id }, sc.name)));
     if ([...s.options].some(o => o.value === cur)) s.value = cur;
@@ -70,22 +75,25 @@ function renderSubcTable() {
     { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs), title: "Documents" },
     { key: "tokens", label: "Tokens", num: true, title: "Tokens of the subcorpus, and their share of the corpus",
       fmt: r => el("div", {}, fmtInt(r.tokens), el("div", { class: "sc-def" }, pctOf(r.tokens, total))) },
-  ], scs.slice(), { empty: "No subcorpora yet: create one with the editor." });
+  ], scs.slice(), { empty: (S.info?.problems || []).find(p => p.startsWith("subcorpora.json")) || "No subcorpora yet: create one with the editor." });
 }
 // ------------------------------------------------------------------ editor
 async function scValues() {
   if (SC.valuesFor === S.corpus) return;
-  SC.values = {};
+  const gen = S.gen, values = {};
   const attrs = docAttrs().filter(a => a.values || a.type === "category" || a.type === "text");
   await Promise.all(attrs.filter(a => a.values).map(async a => {
-    try { SC.values[a.name] = (await api("/api/doc-values", { attr: a.name, limit: 5000 }, undefined, { quiet: true })).values; }
-    catch { SC.values[a.name] = []; }
+    try { values[a.name] = (await api("/api/doc-values", { attr: a.name, limit: 5000 }, undefined, { quiet: true })).values; }
+    catch { values[a.name] = []; }
   }));
+  if (gen !== S.gen) return;
+  SC.values = values;
   SC.valuesFor = S.corpus;
 }
 async function scDocs() {
   if (SC.docsFor === S.corpus && SC.docs) return SC.docs;
-  const r = await api("/api/documents");
+  const gen = S.gen, r = await api("/api/documents");
+  if (gen !== S.gen) return null;                  // the documents of the corpus left
   SC.docs = r.documents.map(d => ({ ...d, hay: [d.meta.file, ...Object.values(d.meta)].join("\u0001").toLowerCase() }));
   SC.docsFor = S.corpus;
   return SC.docs;
@@ -100,7 +108,8 @@ function scReset() {
 async function buildSubcForm(sc, opts = {}) { return scOpen(sc, opts); }
 async function scOpen(sc, opts = {}) {
   if (!S.info) return;
-  const copy = !!opts.copy;
+  const copy = !!opts.copy, live = latest("scOpen");
+  $("#sc-save").disabled = $("#sc-save-new").disabled = true;      // until the definition is shown
   SC.editing = sc && !copy ? sc.id : null;
   SC.sel = {};
   SC.ticked = new Set(opts.ids || []);
@@ -118,12 +127,17 @@ async function scOpen(sc, opts = {}) {
   $("#sc-doc-q").value = ""; $("#sc-doc-show").value = opts.ids ? "on" : "all";
   if (sc && SC.mode === "text_types") for (const [k, v] of Object.entries(sc.filters || {})) SC.sel[k] = new Set(v.map(String));
   await scValues();
+  if (!live()) return;                             // another subcorpus was opened meanwhile
   scBuildFields(sc && SC.mode === "text_types" ? sc : null);
   if (sc && SC.mode === "documents" && !opts.ids) {
-    try { SC.ticked = new Set((await api("/api/subcorpora/preview", { id: sc.id, with_ids: true })).doc_ids); }
-    catch (e) { showError(e.message); }
+    try {
+      const r = await api("/api/subcorpora/preview", { id: sc.id, with_ids: true });
+      if (!live()) return;
+      SC.ticked = new Set(r.doc_ids);
+    } catch (e) { if (!live()) return; showError(e.message); }
   }
   scSetMode(SC.mode);
+  $("#sc-save").disabled = $("#sc-save-new").disabled = SC.saving;
 }
 function scSetMode(m) {
   SC.mode = m;
@@ -134,16 +148,43 @@ function scSetMode(m) {
   scPreview(false);
 }
 
+// the bounds of a subcorpus on a number or date attribute, whichever type it had when they were saved
+// (a year is a number and a date)
+function scBounds(sc, a) {
+  const fits = p => p && (a.type === "date" || p.every(x => x === null || x === "" || Number.isFinite(+x)));
+  const d = sc?.dates?.[a.name], r = sc?.ranges?.[a.name];
+  return (a.type === "date" ? [d, r] : [r, d]).find(fits) || [];
+}
+// Conditions that the fields cannot show (the attribute has another type now, or is gone): they stay
+// in the definition, listed above the fields, until they are removed.
+function scKept(sc) {
+  SC.kept = [];
+  for (const kind of ["filters", "ranges", "dates"]) for (const [name, v] of Object.entries(sc?.[kind] || {})) {
+    const a = attrOf(name);
+    if (!a || (kind !== "filters" && (!["number", "date"].includes(a.type) || scBounds(sc, a) !== v))) SC.kept.push({ kind, name, v });
+  }
+  const box = $("#sc-fields");
+  const draw = () => {
+    $("#sc-kept")?.remove();
+    if (SC.kept.length) box.prepend(el("div", { class: "field", id: "sc-kept" }, el("div", { class: "name" }, "Other conditions"),
+      el("div", { class: "vchips" }, SC.kept.map(k => el("span", { class: "chip" }, `${attrLabel(k.name)}: ` + (k.kind === "filters" ? k.v.map(scValueLabel).join(", ") : `from ${k.v[0] ?? "…"} to ${k.v[1] ?? "…"}`),
+        el("button", { type: "button", title: "Remove this condition", onclick: () => { SC.kept = SC.kept.filter(x => x !== k); draw(); scPreview(); } }, "×")))),
+      el("span", { class: "hint" }, "Set when the attribute had another type; still applied.")));
+  };
+  draw();
+}
+
 // one field per document attribute
 function scBuildFields(sc) {
   const box = $("#sc-fields");
   box.replaceChildren();
+  scKept(sc);
   for (const a of docAttrs()) {
     const f = el("div", { class: "field", "data-attr": a.name, "data-type": a.type }, el("div", { class: "name" }, a.label,
       el("span", { class: "sc-type" }, a.type === "date" ? ` · date${a.precision && a.precision !== "year" ? " (to the " + a.precision + ")" : ""}` : a.type === "number" ? " · number" : "")));
     const ranged = a.type === "number" || a.type === "date";
     if (ranged) {
-      const r = (a.type === "date" ? sc?.dates?.[a.name] : null) || sc?.ranges?.[a.name] || [];
+      const r = scBounds(sc, a);
       const vals = a.values || [];
       const attrs = a.type === "number" ? { type: "number", step: "any" } : { type: "text", inputmode: "numeric", pattern: "\\d{4}(-\\d{2}(-\\d{2})?)?", spellcheck: "false" };
       f.append(el("div", { class: "row-inline sc-range" },
@@ -235,7 +276,9 @@ function scTextTypes() {
     if (type === "number") ranges[name] = [lo === "" ? null : +lo, hi === "" ? null : +hi];
     else dates[name] = [lo || null, hi || null];
   }
-  return { filters, ranges, dates };
+  const out = { filters, ranges, dates };
+  for (const k of SC.kept) if (!(k.name in out[k.kind])) out[k.kind][k.name] = k.v;
+  return out;
 }
 const scEmptyTT = d => !Object.keys(d.filters).length && !Object.keys(d.ranges).length && !Object.keys(d.dates).length;
 function scDefinition() {
@@ -271,18 +314,25 @@ function scPreview(ev) {
 async function scSave(asNew) {
   const name = $("#sc-name").value.trim();
   if (!name) { showError("Give the subcorpus a name."); $("#sc-name").focus(); return; }
-  const id = asNew ? null : SC.editing;
+  if (SC.saving || $("#sc-save").disabled) return;   // a double click would create it twice
+  const id = asNew ? null : SC.editing, gen = S.gen;
+  SC.saving = true;
+  $("#sc-save").disabled = $("#sc-save-new").disabled = true;
   try {
     // an unchanged definition is kept as saved (a list keeps documents missing after a rebuild)
     const res = id && !SC.dirty ? { ...(await api(`/api/subcorpora/${id}/rename`, { name })), id }
       : await api("/api/subcorpora", { id, name, ...scDefinition() });
+    if (gen !== S.gen) return;                       // saved, but another corpus is open now
     showError("");
     subcUpdated(res.subcorpora);
     const sc = res.subcorpora.find(s => s.id === res.id);
     SC.status = [el("b", {}, `“${sc.name}” ${id ? "saved" : "created"}`), ": ", ...scSizeLine({ ...sc, corpus: { tokens: (S.info.tokens - (S.info.excluded?.tokens || 0)) } }), " ",
       $("#subc").value === sc.id ? el("span", { class: "chip" }, "in use") : el("button", { type: "button", class: "btn small primary", onclick: () => { setSubc(sc.id); SC.status = SC.status.slice(0, -1); scPreview(false); } }, "Use it now")];
+    SC.saving = false;
     await scOpen(null, { keepStatus: true });
-  } catch (e) { showError(e.message); }
+  } catch (e) {
+    if (gen === S.gen) { showError(e.message); $("#sc-save").disabled = $("#sc-save-new").disabled = false; }
+  } finally { SC.saving = false; }
 }
 
 // ------------------------------------------------------------------ documents mode
@@ -327,13 +377,14 @@ function scDocsCount() {
 async function subcFromConcordance() {
   if (!S.kwic) return;
   try {
-    const body = S.kwic.body;
+    const body = S.kwic.body, gen = S.gen;
     const r = await api("/api/subcorpora/from-concordance", body);
+    if (gen !== S.gen) return;
     if (!r.doc_ids.length) { showError("The concordance has no lines."); return; }
-    const inSub = body.subcorpus ? ` in ${subcName()}` : "";
+    const inSub = body.subcorpus ? ` in ${(S.info.subcorpora.find(s => s.id === body.subcorpus) || {}).name || "the subcorpus"}` : "";
     const how = [body.filter ? "after the filter" : "", r.sample ? "of the sample" : ""].filter(Boolean).join(", ");
     setPage("subc");
-    await scOpen(null, { mode: "documents", ids: r.doc_ids, name: `With “${(S.q.text || "").slice(0, 60)}”`,
+    await scOpen(null, { mode: "documents", ids: r.doc_ids, name: `With “${body.query.slice(0, 60)}”`,
       note: `The ${fmtInt(r.doc_ids.length)} documents containing the ${fmtInt(r.lines)} lines${how ? " " + how : ""} of the concordance of ${r.cql}${inSub}. Untick some or add others, then create the subcorpus.` });
   } catch (e) { showError(e.message); }
 }
@@ -347,7 +398,8 @@ function subcBind() {
     const sc = (S.info.subcorpora || []).find(s => s.id === SC.editing);
     if (!sc || !confirm(`Delete subcorpus “${sc.name}”? Only its definition is deleted, not the documents.`)) return;
     try {
-      const res = await api("/api/subcorpora/" + sc.id, null, "DELETE");
+      const gen = S.gen, res = await api("/api/subcorpora/" + sc.id, null, "DELETE");
+      if (gen !== S.gen) return;
       if ($("#subc").value === sc.id) setSubc("");
       subcUpdated(res.subcorpora);
       SC.status = [el("b", {}, `“${sc.name}” deleted.`)];
@@ -358,8 +410,12 @@ function subcBind() {
   $("#subc-add").addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); setPage("subc"); scOpen(null).then(() => $("#sc-name").focus()); });
   $$("#sc-mode button").forEach(b => b.addEventListener("click", () => { if (SC.mode !== b.dataset.m) { scSetMode(b.dataset.m); SC.dirty = true; } }));
   $("#sc-split").addEventListener("click", async () => {
-    try { const r = await api("/api/subcorpora/split", { attr: $("#sc-split-attr").value }); subcUpdated(r.subcorpora); }
-    catch (e) { showError(e.message); }
+    try {
+      const gen = S.gen, r = await api("/api/subcorpora/split", { attr: $("#sc-split-attr").value });
+      if (gen !== S.gen) return;
+      subcUpdated(r.subcorpora);
+      showError(r.skipped.length ? `Not created: ${r.skipped.map(x => `${x.value} (${x.reason})`).join("; ")}` : "");
+    } catch (e) { showError(e.message); }
   });
   let t = null;
   $("#sc-doc-q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { SC.shown = SC_PAGE; scRenderDocs(); }, 150); });
@@ -372,7 +428,8 @@ function subcBind() {
     const def = scTextTypes();
     if (scEmptyTT(def)) { showError("Select text types in the Text types tab first."); return; }
     try {
-      const r = await api("/api/subcorpora/preview", { ...def, with_ids: true });
+      const live = latest("scTick"), r = await api("/api/subcorpora/preview", { ...def, with_ids: true });
+      if (!live()) return;
       for (const i of r.doc_ids) SC.ticked.add(i);
       showError(""); scRenderDocs(); scPreview();
     } catch (e) { showError(e.message); }

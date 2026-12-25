@@ -100,7 +100,7 @@ def test_subcorpus_and_doc_mask(hand_corpus):
 
 @pytest.mark.parametrize("q", [
     '<s/>', '<s/> "fear"', '<p/> containing "fear"', '"fear" containing "of"',
-    '<s/> containing "fear" within <doc speaker="A"/>', '<s/> containing ("fear" within s)',
+    '<s/> containing "fear" within s', '<s/> containing ("fear" within s)',
     '<s/> containing "fear" & 1.lc = "x"', '"fear" !within <doc/>', '"fear" within ("of")',
     '(meet "fear" "of")', '(meet "fear" "of" 3 1)', '(meet "fear" "of" -1 1) within s',
     '(meet "fear" ("of" "the") 1 1)', '(meet 1:"fear" "of" 1 1)', '(meet [lemma = a.lemma] "of" 1 1)',

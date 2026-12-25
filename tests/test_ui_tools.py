@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Browser tests of the tools when answers come late or the controls change: a result is shown only
+for the last request, says what it was computed on, and is computed again when that changes."""
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from corpus_factory import HAND_DOCS, random_docs, write_index  # noqa: E402
+from test_ui import _api, _watch, browser, serve  # noqa: E402, F401
+
+# the next request whose address matches SLOW.re is answered SLOW.ms later
+SLOW_JS = """(() => { const f = window.fetch; window.SLOW = null; window.HELD = 0; window.fetch = async (u, o) => {
+  const s = window.SLOW;
+  if (s && new RegExp(s.re).test(String(u))) {
+    window.SLOW = null; window.HELD++;
+    const r = await f(u, o); await new Promise(x => setTimeout(x, s.ms)); window.HELD--; return r;
+  }
+  return f(u, o); }; })()"""
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    data = tmp_path_factory.mktemp("tools")
+    write_index(data / "corpora" / "rand", random_docs(), "Random corpus")
+    write_index(data / "corpora" / "hand", HAND_DOCS, "Hand corpus")
+    with serve(data) as url:
+        for sp in "AB":
+            _api(url, "/api/subcorpora", {"corpus": "rand", "name": f"Speaker {sp}", "filters": {"speaker": [sp]}})
+        for name, y in (("Early", 2000), ("Late", 2010)):
+            _api(url, "/api/subcorpora", {"corpus": "rand", "name": name, "filters": {"year": [str(y + i) for i in range(10)]}})
+        yield url
+
+
+@pytest.fixture()
+def page(site, browser):  # noqa: F811
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900})
+    ctx.add_init_script(SLOW_JS)
+    p = ctx.new_page()
+    p.errors = _watch(p)
+    p.goto(site + "/#dash")
+    p.wait_for_load_state("networkidle")
+    if p.input_value("#corpus") != "rand":
+        p.select_option("#corpus", "rand")
+        p.wait_for_function("S.corpus === 'rand' && S.info?.tokens > 1000")
+        p.wait_for_load_state("networkidle")
+    p.ids = p.evaluate("Object.fromEntries(S.info.subcorpora.map(s => [s.name, s.id]))")
+    yield p
+    ctx.close()
+    assert p.errors == []
+
+
+def _query(page, text="fear"):
+    page.evaluate("t => { setQuery({ qtype: 'simple', text: t }); }", text)
+
+
+def _settled(page):
+    page.wait_for_function("window.HELD === 0 && busyCount === 0")
+    page.wait_for_load_state("networkidle")
+
+
+TOOLS = [("runFreq()", "/api/frequency", "fr-table"), ("runColl()", "/api/collocations", "c-table"),
+         ("runCmp()", "/api/compare", "cmp-pairs"), ("runTime()", "/api/time", "t-table"),
+         ("runWl()", "/api/wordlist", "wl-table"), ("runComp()", "/api/patterns", "pt-table")]
+
+
+@pytest.mark.parametrize("run, url, table", TOOLS, ids=[t[2] for t in TOOLS])
+def test_the_answer_to_an_earlier_request_is_not_shown(page, run, url, table):
+    """Early (slow), then Late: the page must end with the numbers of Late."""
+    _query(page)
+    page.evaluate("$('#pt-lemma').value = 'fear'; $('#cmp-by').value = 'attr:speaker'; $('#cmp-boot').selectedIndex = 0")
+    a, b = page.ids["Early"], page.ids["Late"]
+    page.evaluate("([id, run]) => { setSubc(id); return eval(run); }", [b, run])
+    alone = page.text_content("#" + table)
+    page.evaluate("([id, run]) => { setSubc(id); return eval(run); }", [a, run])
+    assert len(alone) > 50 and page.text_content("#" + table) != alone
+    page.evaluate("""([a, b, run, url]) => { setSubc(a); window.SLOW = { re: url + '$', ms: 700 }; eval(run);
+                     setSubc(b); eval(run); }""", [a, b, run, url])
+    assert page.evaluate("window.HELD") == 1
+    _settled(page)
+    assert page.text_content("#" + table) == alone
+
+
+def test_an_answer_for_the_corpus_left_is_not_shown(page):
+    _query(page)
+    page.evaluate("() => { window.SLOW = { re: '/api/frequency$', ms: 900 }; runFreq(); }")
+    page.evaluate("switchCorpus('hand')")
+    _settled(page)
+    assert page.evaluate("S.corpus") == "hand" and page.text_content("#fr-table") == ""
+
+
+def test_word_list_pages_and_download_keep_the_request_shown(page):
+    page.evaluate("location.hash = '#wl'")
+    page.evaluate("id => { setSubc(id); $('#wl-attr').value = 'lemma'; return runWl(); }", page.ids["Speaker A"])
+    total = page.evaluate("WL.res.total")
+    page.evaluate("() => { setSubc(''); $('#wl-attr').value = 'word'; }")
+    page.evaluate("runWl(1, WL.body)")
+    assert page.evaluate("[WL.res.total, WL.body.attr, WL.body.subcorpus]") == [total, "lemma", page.ids["Speaker A"]]
+    assert page.evaluate("wlKey() !== WL.key")         # going back to the page computes the new settings
+
+
+def test_a_changed_subcorpus_definition_outdates_the_results(page):
+    _query(page)
+    page.evaluate("id => { setSubc(id); return runFreq(); }", page.ids["Speaker A"])
+    k = page.evaluate("[qKey(), wlKey(), caKey()]")
+    page.evaluate("subcUpdated(S.info.subcorpora)")
+    assert all(x != y for x, y in zip(k, page.evaluate("[qKey(), wlKey(), caKey()]")))
+
+
+def test_a_frequency_row_and_its_concordance_agree(page):
+    page.evaluate("setQuery({ qtype: 'cql', text: '[lemma=\"fear\"] [pos=\"NOUN|VERB\"]' })")
+    page.evaluate("S.filter = { mode: 'pos', attr: 'pos', value: 'DET', left: 3, right: 3 }")
+    res = page.evaluate("""async () => (await api('/api/frequency', { ...queryBody(), by: 'node', attr: 'lc' })).rows.slice(0, 3)""")
+    for r in res:
+        n = page.evaluate("""async v => { const f = S.filter;
+            S.filter = filterOf([...filterChain(f), { node: { attr: 'lc', value: v } }]);
+            await runKwic(); const n = S.kwic.res.total; const chips = filterChain(S.filter).length; S.filter = f; return [n, chips]; }""", r["value"])
+        assert n == [r["hits"], 2]
+    _settled(page)
+
+
+def test_a_double_click_saves_one_subcorpus(site, page):
+    page.click("#subc-add")
+    page.wait_for_selector("#page-subc.on")
+    page.wait_for_function("!document.querySelector('#sc-save').disabled")
+    page.fill("#sc-name", "Twice")
+    page.click("#sc-fields [data-attr=speaker] label:has-text('C')")
+    page.evaluate("() => { window.SLOW = { re: '/api/subcorpora$', ms: 400 }; scSave(false); scSave(false); }")
+    page.wait_for_selector('#sc-size .sc-status:has-text("“Twice”")')
+    _settled(page)
+    names = [s["name"] for s in _api(site, "/api/info?corpus=rand")["subcorpora"]]
+    assert names.count("Twice") == 1 and not page.is_visible("#error")
+    assert page.is_enabled("#sc-save")
+
+
+def test_opening_two_subcorpora_in_a_row_shows_the_last(page):
+    page.evaluate("location.hash = '#subc'")
+    page.wait_for_selector("#page-subc.on")
+    page.evaluate("""() => { const [a, b] = ['Speaker A', 'Speaker B'].map(n => S.info.subcorpora.find(s => s.name === n));
+                     scOpen(a); return scOpen(b); }""")
+    _settled(page)
+    assert page.input_value("#sc-name") == "Speaker B"
+    assert page.evaluate("scDefinition().filters") == {"speaker": ["B"]}
+
+
+def test_a_condition_the_fields_cannot_show_is_kept(page):
+    """speaker was a number when the subcorpus was made: its range stays until it is removed."""
+    page.evaluate("location.hash = '#subc'")
+    page.wait_for_selector("#page-subc.on")
+    sc = {"id": "zz", "name": "Old", "kind": "text_types", "filters": {}, "ranges": {"speaker": [1, 2], "year": [2003, 2005]}, "dates": {}}
+    page.evaluate("async sc => { await scValues(); scBuildFields(sc); }", sc)
+    d = page.evaluate("scTextTypes()")
+    assert d["ranges"]["speaker"] == [1, 2] and [float(x) for x in d["ranges"].get("year") or d["dates"]["year"]] == [2003, 2005]
+    page.click("#sc-kept button")
+    assert "speaker" not in page.evaluate("scTextTypes().ranges")
+    _settled(page)
+
+
+def test_lexicon_results_and_edit_form_belong_to_one_category(site, page):
+    ids = [_api(site, "/api/lexicons", {"name": n, "text": w}) for n, w in (("One", "fear\nwar"), ("Two", "hope"))]
+    assert len(ids) == 2
+    page.evaluate("location.hash = '#lex'")
+    page.wait_for_selector("#page-lex.on")
+    page.wait_for_load_state("networkidle")
+    page.evaluate("loadLexicons()")
+    page.wait_for_function("LX.list.length === 2")
+    one, two = page.evaluate("['One', 'Two'].map(n => LX.list.find(l => l.name === n).id)")
+    page.select_option("#lx-lex", one)
+    page.click("#lx-run")
+    page.wait_for_function("LX.res?.total > 0")
+    page.click("#lx-edit")
+    page.wait_for_function("document.querySelector('#lx-words').value.includes('war')")
+    page.select_option("#lx-lex", two)
+    assert not page.is_visible("#lx-form") and page.text_content("#lx-summary") == ""
+    page.evaluate("one => { $('#lx-lex').value = one; selectLexicon(one); window.SLOW = { re: '/analyse', ms: 500 }; runLex(); }", one)
+    page.select_option("#lx-lex", two)
+    _settled(page)
+    assert page.evaluate("LX.res") is None
+
+
+def test_a_job_on_another_corpus_leaves_the_page_alone(page):
+    page.click("#subc-add")
+    page.wait_for_selector("#page-subc.on")
+    page.wait_for_load_state("networkidle")
+    page.fill("#sc-name", "Being typed")
+    page.evaluate("mgCorporaChanged(['hand'], true)")
+    _settled(page)
+    assert page.input_value("#sc-name") == "Being typed" and page.evaluate("S.corpus") == "rand"
+    gen = page.evaluate("S.gen")
+    page.evaluate("mgCorporaChanged(['rand'], true)")            # the open corpus was replaced
+    _settled(page)
+    assert page.evaluate("S.gen") > gen
+
+
+def test_every_tool_page_after_a_change_of_corpus(page):
+    """Results of one corpus do not stay under another, and no download of them is offered."""
+    _query(page)
+    page.evaluate("async () => { await runFreq(); await runWl(); PT.comp = null; await runCa(); }")
+    page.evaluate("switchCorpus('hand')")
+    _settled(page)
+    assert page.evaluate("[WL.res, CA.res].every(x => !x)") and page.text_content("#fr-table") == ""
+    assert page.is_disabled("#wl-csv")

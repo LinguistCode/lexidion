@@ -115,7 +115,8 @@ a non-monotonic change.
 
 ![Change in the collocates of freedom between years](../../app/static/manual/img/fluctuation.webp)
 
-Below the chart, **Collocate fluctuation** takes the same query, periods and subcorpus, and lists
+Below the chart, **Collocate fluctuation** takes the same query, periods, subcorpus and **Min.
+document size**, and lists
 the top collocates of the query in each period, in the spirit of Usage Fluctuation Analysis
 ([McEnery, Brezina & Baker 2019](references.md#mcenery2019)).
 

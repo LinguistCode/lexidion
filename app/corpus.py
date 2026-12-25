@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 from collections import OrderedDict
@@ -11,11 +12,12 @@ from pathlib import Path
 import numpy as np
 
 from . import ca as ca_mod
-from . import ngrams, sampling, stats
+from . import ngrams, reflist, sampling, stats
 from . import schema as schema_mod
 from . import subcorpora as subc_mod
-from .cql import CQLError, Matcher, parse
+from .cql import CQLError, Matcher, literal, parse
 from .invindex import InvertedIndex
+from .jsonfile import read_json
 
 PUNCT_POS = {"PUNCT", "SYM", "SPACE"}
 NUM_POS = {"NUM"}
@@ -62,11 +64,13 @@ def _check_stat(stat):
 _ATTR_UNITS = {"lemma": "lemmas", "lc": "lower-cased word forms", "word": "word forms", "tag": "tags", "pos": "POS tags"}
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+_num = schema_mod._num
+
+
+class _ByAttr(dict):
+    """{token attribute: data}; a corpus without the attribute (sem is optional) is a user error."""
+    def __missing__(self, attr):
+        raise ValueError(f"This corpus has no attribute {attr!r}; available: {', '.join(sorted(self))}")
 
 
 class Corpus:
@@ -79,10 +83,10 @@ class Corpus:
             raise FileNotFoundError(f"No index found in {idx}. Run build_corpus.py first.")
         self.meta = json.loads((idx / "meta.json").read_text(encoding="utf-8"))
         self.attrs = list(self.meta["attrs"])
-        self._lex = {a: json.loads((idx / f"{a}.lex.json").read_text(encoding="utf-8")) for a in self.attrs}
+        self._lex = _ByAttr({a: json.loads((idx / f"{a}.lex.json").read_text(encoding="utf-8")) for a in self.attrs})
         # Columns are stored as int32; in memory each one gets the narrowest unsigned type
         # that holds its lexicon ids (uint8 for pos/tag, uint16 for word/lemma up to 65,536 types).
-        self._cols = {a: _narrow(np.load(idx / f"{a}.npy"), len(self._lex[a])) for a in self.attrs}
+        self._cols = _ByAttr({a: _narrow(np.load(idx / f"{a}.npy"), len(self._lex[a])) for a in self.attrs})
         self._lex_index: dict[str, dict] = {}
         self._rank: dict[str, np.ndarray] = {}
         self.ws = np.load(idx / "ws.npy")
@@ -129,7 +133,8 @@ class Corpus:
         self._hits_cache = LRU(24)
         self._tokmask_cache = LRU(12)
         self._freq_cache = LRU(24)
-        self.schema = schema_mod.effective(self.docs, schema_mod.load_saved(self.data_dir))
+        self.problems: list[str] = []    # damaged files of the corpus, shown in Corpus info
+        self.schema = schema_mod.effective(self.docs, schema_mod.load_saved(self.data_dir, self.problems))
         self._doc_attrs = self._analyse_doc_attrs()
         self.subc_path = self.data_dir / "subcorpora.json"
         self.subcorpora = self._load_subcorpora()
@@ -275,7 +280,7 @@ class Corpus:
             "words": int(self.N - self.is_punct.sum()),
             "units": {u: int(v.sum()) for u, v in self.unit_doc.items()},
             "docs": self.n_docs,
-            "sentences": int(self.meta.get("n_sentences", 0)),
+            "sentences": self._n_sentences(),
             "attrs": self.attrs,
             "doc_attrs": self._doc_attrs,
             "schema": self.schema,
@@ -293,7 +298,16 @@ class Corpus:
             "excluded": {"docs": int(self.excluded.sum()), "tokens": int(self.doc_len[self.excluded].sum()),
                          "units": {u: int(v[self.excluded].sum()) for u, v in self.unit_doc.items()}},
             "reference_lists": self.reference_lists(),
+            "problems": self.problems,
         }
+
+    def _n_sentences(self):
+        """Sentences of the documents that are not excluded."""
+        n = int(self.meta.get("n_sentences", 0))
+        if not self.excluded.any():
+            return n
+        out = self.excluded[self.doc_id]
+        return n - int(len(np.unique(self.sent[out])))
 
     # ------------------------------------------------------------------ patterns
     WH = {"whether", "if", "why", "how", "what", "when", "where", "who", "whom", "which"}
@@ -345,8 +359,9 @@ class Corpus:
         if tg in ING[0]:
             return "-ing", adv + f'[tag="{ING[1]}"]'
         if ps == "ADP" or (w == "to"):
-            ww = w.replace('"', '')
-            return f"{ww} n", adv + (f'[lc=="{ww}"] [tag!="{BASE[1]}"]' if ww == "to" else f'[lc=="{ww}"]')
+            if w == "to":
+                return "to n", adv + f'[lc=="to"] [tag!="{BASE[1]}"]'
+            return f"{w} n", adv + f'[lc=={literal(w)} & pos="ADP" & tag!="{ING[1]}"]'
         if ps in ("NOUN", "PROPN", "PRON", "DET", "NUM", "ADJ"):
             return "n", adv + (f'[pos="NOUN|PROPN|PRON|DET|NUM|ADJ" & tag!="{ING[1]}" & lc!="whether|if|why|how|what|when|where|who|whom|which" '
                                f'& !(lc="that" & tag="{THAT[1]}")]')
@@ -365,7 +380,7 @@ class Corpus:
         if not lemma:
             raise ValueError("Type a lemma")
         self._pattern_tags()
-        node_q = f'[lemma=="{lemma.replace(chr(34), "")}"%c]'
+        node_q = f'[lemma=={literal(lemma)}%c]'
         s, e = self.hits(node_q, sid)
         if not len(s):
             raise ValueError(f"No occurrence of the lemma {lemma}")
@@ -380,7 +395,7 @@ class Corpus:
             labels.append(full)
             if full not in cqls:
                 pos_list = [k for k, v in self.NODE_POS.items() if v == npos] or [pos_lex[P_[a]]]
-                node = f'[lemma=="{lemma}"%c & pos="{"|".join(pos_list)}"]'
+                node = f'[lemma=={literal(lemma)}%c & pos="{"|".join(pos_list)}"]'
                 cqls[full] = f"{node} {q} within s" if q else None
         labels = np.array(labels)
         node_pos = np.array([x.split(" ", 1)[0] for x in labels])
@@ -436,7 +451,7 @@ class Corpus:
         """Schmid's (2000) lexico-grammatical patterns of shell nouns, for each noun lemma.
         Groups (descriptive, no test): the values of group_attr or the subcorpora group_subcorpora;
         a document in several subcorpora counts in each."""
-        nouns = [n.strip().replace('"', "") for n in nouns if n.strip()]
+        nouns = list(dict.fromkeys(n.strip() for n in nouns if n.strip()))
         if not nouns:
             raise ValueError("Type one or more noun lemmas")
         self._pattern_tags()
@@ -446,7 +461,7 @@ class Corpus:
         size = self.size(sid)
         rows = []
         for noun in nouns:
-            node = f'[lemma=="{noun}"%c & pos="NOUN"]'
+            node = f'[lemma=={literal(noun)}%c & pos="NOUN"]'
             s_all, _ = self.hits(node, sid)
             nall = int(len(s_all))
             g_all = [int(m[self.doc_id[s_all]].sum()) for _, m in grp]
@@ -499,7 +514,7 @@ class Corpus:
         item = lc_ids * 4 + pcl
         n_tok = len(item)
         if n_tok < 100:
-            raise ValueError("Too few content words in this selection")
+            return None
         ui, ic = np.unique(item, return_counts=True)
         cand = ui[ic >= min_freq]
         uc, cc = np.unique(lc_ids, return_counts=True)
@@ -543,6 +558,8 @@ class Corpus:
         return model
 
     def _neighbours(self, model, lemma, pos, top):
+        if model is None:                    # under 100 content words
+            return None
         names = model["names"]
         try:
             lid = names.index(lemma.lower())
@@ -596,7 +613,10 @@ class Corpus:
             out["group_attr"] = None if group_subcorpora else group_attr
             out["overlap_docs"] = self._overlap(grp)[0]
         else:
-            r = self._neighbours(self._dist_model(dm, window, min_freq), lemma, pos, top)
+            model = self._dist_model(dm, window, min_freq)
+            if model is None:
+                raise ValueError("Too few content words in this selection")
+            r = self._neighbours(model, lemma, pos, top)
             if r is None:
                 raise ValueError(f"{lemma} is not frequent enough here (min. frequency {min_freq})")
             out["groups"] = [{"label": self.subcorpus_name(sid), **r}]
@@ -604,17 +624,28 @@ class Corpus:
 
     # ------------------------------------------------------------------ excluded documents
     def _load_exclusions(self):
-        data = {}
-        if self.excl_path.exists():
-            try:
-                data = json.loads(self.excl_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                data = {}
-        self._set_excluded(data.get("files", {}))
-        return data.get("files", {})
+        data, problem = read_json(self.excl_path)
+        files = (data or {}).get("files", {})
+        if problem:
+            self.problems.append(problem)
+        self._set_excluded(files)
+        return files
+
+    def excl_key(self, i):
+        """The name of document i in excluded.json: its file, or "file #n" for the n-th document of
+        that file name when several have it (chapters of a vertical file)."""
+        k = self.doc_keys[i]
+        return k if isinstance(k, str) else f"{k['file']} #{k['n']}"
+
+    def _excl_index(self):
+        """{name in excluded.json: document}. A bare file name shared by several documents stands
+        for the last of them, as in the files written before names were numbered."""
+        idx = {d["file"]: i for i, d in enumerate(self.docs)}
+        idx.update((self.excl_key(i), i) for i in range(self.n_docs))
+        return idx
 
     def _set_excluded(self, files):
-        idx = {d["file"]: i for i, d in enumerate(self.docs)}
+        idx = self._excl_index()
         m = np.zeros(self.n_docs, bool)
         for f in files:
             if f in idx:
@@ -622,9 +653,9 @@ class Corpus:
         self.excluded = m
 
     def set_exclusions(self, add=None, remove=None, clear=False):
-        """add: {file: reason}; remove: [file]. Excluded documents are left out of every search,
+        """add: {name: reason}; remove: [name] (see excl_key). Excluded documents are left out of every search,
         count and statistic, including the whole corpus."""
-        known = {d["file"] for d in self.docs}
+        known = self._excl_index()
         with self.lock:
             files = {} if clear else dict(self.exclusions)
             for f, why in (add or {}).items():
@@ -632,7 +663,7 @@ class Corpus:
                     files[f] = why or ""
             for f in remove or []:
                 files.pop(f, None)
-            if self.n_docs and len(files) >= self.n_docs:
+            if self.n_docs and len({known[f] for f in files if f in known}) >= self.n_docs:
                 raise ValueError("At least one document must stay in the corpus")
             self.exclusions = files
             self._set_excluded(files)
@@ -643,7 +674,7 @@ class Corpus:
         return self.list_exclusions()
 
     def list_exclusions(self):
-        idx = {d["file"]: i for i, d in enumerate(self.docs)}
+        idx = self._excl_index()
         out = []
         for f, why in self.exclusions.items():
             i = idx.get(f)
@@ -662,8 +693,17 @@ class Corpus:
         key = (k, min_sim, max_df, min_shared)
         with self.lock:
             hit = self._dup_cache.get(key)
-        if hit is not None:
-            return hit
+        if hit is None:
+            hit = self._duplicate_pairs(k, min_sim, max_df, min_shared)
+            with self.lock:
+                self._dup_cache.put(key, hit)
+        clusters = self._duplicate_clusters(*hit)
+        return {"clusters": clusters, "k": k, "min_sim": min_sim, "max_df": max_df,
+                "n_pairs": len(hit[0]), "docs_involved": int(sum(len(c["docs"]) for c in clusters)),
+                "by_kind": {kd: sum(1 for c in clusters if c["kind"] == kd) for kd in ("exact", "near", "overlap")}}
+
+    def _duplicate_pairs(self, k, min_sim, max_df, min_shared):
+        """(pairs, words per document, hash of each document's words) for find_duplicates."""
         keep = ~self.is_punct
         ids = self._cols["lc"][keep].astype(np.uint64)
         docs = self.doc_id[keep].astype(np.int64)
@@ -689,7 +729,7 @@ class Corpus:
         h = np.zeros(M, np.uint64)
         sh = np.empty(M, np.uint64)
         with np.errstate(over="ignore"):
-            for j in range(k):
+            for j in range(min(k, M)):          # M < k: no shingle at all
                 sh[M - j:] = 0
                 sh[:M - j] = ids[j:]
                 h *= P
@@ -700,9 +740,9 @@ class Corpus:
         del h, valid
         o = np.lexsort((dv, hv))
         hv, dv = hv[o], dv[o]
-        first = np.r_[True, (hv[1:] != hv[:-1]) | (dv[1:] != dv[:-1])]
+        first = np.r_[np.ones(min(len(hv), 1), bool), (hv[1:] != hv[:-1]) | (dv[1:] != dv[:-1])]
         hv, dv = hv[first], dv[first]                       # unique (shingle, doc)
-        start = np.r_[0, np.flatnonzero(hv[1:] != hv[:-1]) + 1]
+        start = np.r_[0, np.flatnonzero(hv[1:] != hv[:-1]) + 1][:len(hv)]     # empty: every text is shorter than k
         df = np.diff(np.r_[start, len(hv)])
         informative = np.repeat(df <= max_df, df)
         size = np.bincount(dv[informative], minlength=self.n_docs)   # distinct informative k-grams per document
@@ -739,7 +779,11 @@ class Corpus:
                 if (a_, b_) not in seen:
                     pairs.append({"a": a_, "b": b_, "shared": int(size[a_]), "jaccard": 1.0, "containment": 1.0, "exact": True})
                     seen.add((a_, b_))
-        # clusters
+        return pairs, n_d, doc_hash
+
+    def _duplicate_clusters(self, pairs, n_d, doc_hash):
+        """The pairs grouped into clusters. In each one a text is kept: excluded documents are not
+        candidates while the cluster has others, so that its last copy is never suggested."""
         parent = list(range(self.n_docs))
 
         def find(x):
@@ -758,7 +802,7 @@ class Corpus:
         for root, ps in groups.items():
             members = sorted({p["a"] for p in ps} | {p["b"] for p in ps})
             # keep the longest text; on ties, the shortest file name (so "x.txt" beats "x-1.txt")
-            keeper = max(members, key=lambda d: (int(n_d[d]), -len(self.docs[d]["file"]), -d))
+            keeper = max([d for d in members if not self.excluded[d]] or members, key=lambda d: (int(n_d[d]), -len(self.docs[d]["file"]), -d))
             sim_to_keeper = {}
             for p in ps:
                 for x, y in ((p["a"], p["b"]), (p["b"], p["a"])):
@@ -767,8 +811,10 @@ class Corpus:
             docs_out = []
             for d in members:
                 p = sim_to_keeper.get(d)
+                if p is None and d != keeper and doc_hash[d] == doc_hash[keeper] and n_d[d] == n_d[keeper]:
+                    p = {"exact": True, "jaccard": 1.0, "containment": 1.0}    # only paired with another copy
                 same = bool(p and (p["exact"] or p["jaccard"] >= 0.9))
-                docs_out.append({"doc": d, "file": self.docs[d]["file"], "meta": self.docs[d], "words": int(n_d[d]),
+                docs_out.append({"doc": d, "key": self.excl_key(d), "file": self.docs[d]["file"], "meta": self.docs[d], "words": int(n_d[d]),
                                  "start": int(self.doc_starts[d]), "keeper": d == keeper,
                                  "jaccard": p["jaccard"] if p else None, "containment": p["containment"] if p else None,
                                  "exact": p["exact"] if p else False, "suggest_exclude": d != keeper and same,
@@ -779,26 +825,17 @@ class Corpus:
                              "max_containment": max(p["containment"] for p in ps)})
         rank = {"exact": 0, "near": 1, "overlap": 2}
         clusters.sort(key=lambda c: (rank[c["kind"]], -c["max_jaccard"], -c["max_containment"]))
-        res = {"clusters": clusters, "k": k, "min_sim": min_sim, "max_df": max_df,
-               "n_pairs": len(pairs), "docs_involved": int(sum(len(c["docs"]) for c in clusters)),
-               "by_kind": {kd: sum(1 for c in clusters if c["kind"] == kd) for kd in rank}}
-        with self.lock:
-            self._dup_cache.put(key, res)
-        return res
+        return clusters
 
     # ------------------------------------------------------------------ subcorpora
     # Definitions and their semantics: see app/subcorpora.py.
     def _load_subcorpora(self):
         self._subc_masks = {}
         self.subc_gen = getattr(self, "subc_gen", 0) + 1
-        if self.subc_path.exists():
-            try:
-                data = json.loads(self.subc_path.read_text(encoding="utf-8"))
-                if isinstance(data, list):
-                    return [s for s in data if isinstance(s, dict) and s.get("id") and s.get("name")]
-            except (json.JSONDecodeError, OSError):
-                pass
-        return []
+        data, problem = read_json(self.subc_path, list)
+        if problem:
+            self.problems.append(problem)
+        return [s for s in data or [] if isinstance(s, dict) and s.get("id") and s.get("name")]
 
     def _save_subcorpora(self):
         tmp = self.subc_path.with_suffix(".tmp")
@@ -813,6 +850,7 @@ class Corpus:
         self._tokmask_cache.clear()
         self._hits_cache.clear()
         self._freq_cache.clear()
+        # (a result still being computed is not cached: its put() compares subc_gen)
         if hasattr(self, "_ngram_cache"):
             self._ngram_cache.clear()
             self._wl_order.clear()
@@ -1001,6 +1039,7 @@ class Corpus:
         key = (cql.strip(), sid or "all", default_attr)
         with self.lock:
             cached = self._hits_cache.get(key)
+            gen = self.subc_gen
         if cached is not None:
             return cached
         q = parse(cql, set(self.attrs), default_attr)
@@ -1008,7 +1047,8 @@ class Corpus:
         s, e = self.matcher.run(q, self.query_starts(q, dm))
         res = (s, e)
         with self.lock:
-            self._hits_cache.put(key, res)
+            if gen == self.subc_gen:     # else a subcorpus or the exclusions changed meanwhile
+                self._hits_cache.put(key, res)
         return res
 
     def query_starts(self, q, doc_mask: np.ndarray) -> np.ndarray:
@@ -1072,17 +1112,26 @@ class Corpus:
         return " ".join(parts)
 
     def _apply_filter(self, s, e, flt):
-        """Positive/negative context filter: flt = dict(attr, value, left, right, mode)."""
+        """Positive/negative context filter: flt = dict(attr, value, left, right, mode). With
+        flt["node"] = {attr, value} instead: the hits whose own form is that value (a row of the
+        frequency list by node). flt["prev"]: a filter applied before."""
+        if flt and flt.get("prev"):
+            s, e = self._apply_filter(s, e, flt["prev"])
+        if flt and flt.get("node"):
+            if not len(s):
+                return s, e
+            forms, inv, _ = self._node_forms(s, e, flt["node"]["attr"])
+            keep = np.array([f == flt["node"]["value"] for f in forms], bool)[inv]
+            return s[keep], e[keep]
         if not flt or not flt.get("value"):
             return s, e
         attr = flt.get("attr", "lemma")
+        col, lex = self._cols[attr], self._lex[attr]
         try:
             rx = re.compile(flt["value"], re.IGNORECASE if flt.get("icase") else 0)
         except re.error as ex:
             raise CQLError(f"Invalid filter regex: {ex}") from None
-        lex = self._lex[attr]
         tab = np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
-        col = self._cols[attr]
         found = np.zeros(len(s), bool)
         offsets = [(-k, s) for k in range(1, int(flt.get("left", 5)) + 1)] + \
                   [(k - 1, e) for k in range(1, int(flt.get("right", 5)) + 1)]
@@ -1098,6 +1147,23 @@ class Corpus:
             found[ok] |= tab[col[p[ok]]]
         keep = found if flt.get("mode", "pos") == "pos" else ~found
         return s[keep], e[keep]
+
+    NODE_TOKENS = 30     # longer matches are told apart by their first 30 tokens
+
+    def _node_forms(self, s, e, attr):
+        """The distinct forms of the hits in attr: (forms, form of each hit, hits per form)."""
+        col, lex = self._cols[attr], self._lex[attr]
+        L = int(min((e - s).max(), self.NODE_TOKENS))
+        if L == 1:
+            ids, inv, cnt = np.unique(col[s], return_inverse=True, return_counts=True)
+            return [lex[i] for i in ids], np.asarray(inv).ravel(), cnt
+        mat = np.full((len(s), L), -1, np.int64)
+        for k in range(L):
+            p = s + k
+            ok = p < e
+            mat[ok, k] = col[p[ok]]
+        ids, inv, cnt = np.unique(mat, axis=0, return_inverse=True, return_counts=True)
+        return [" ".join(lex[x] for x in row if x >= 0) for row in ids.tolist()], np.asarray(inv).ravel(), cnt
 
     def sample_order(self, s, seed, max_per_doc=0):
         """Seeded random order of the hits; with max_per_doc, a hit is dropped once its document has
@@ -1465,31 +1531,15 @@ class Corpus:
             summary["docs_total"] = int(len(idx))
         elif by == "node":
             a = attr or "lc"
-            col = self._cols[a]
-            lex = self._lex[a]
-            if not len(s):
-                pass
-            elif (e - s).max() == 1:
-                cnt = np.bincount(col[s], minlength=len(lex))
-                ids = np.flatnonzero(cnt)
-                ids = ids[np.argsort(-cnt[ids], kind="stable")][:limit]
-                gid, _, arf = self.arf_of(s, dm, unit, col[s])
-                arf_of = dict(zip(gid.tolist(), arf.tolist()))
-                rows = [{"value": lex[i], "hits": int(cnt[i]), "arf": arf_of.get(int(i))} for i in ids]
-            else:
-                L = int(min((e - s).max(), 30))
-                mat = np.full((len(s), L), -1, np.int64)
-                for k in range(L):
-                    p = s + k
-                    ok = p < e
-                    mat[ok, k] = col[p[ok]]
-                uniq, inv, cnt = np.unique(mat, axis=0, return_inverse=True, return_counts=True)
-                inv = np.asarray(inv).ravel()
+            summary["nodes_total"] = 0
+            if len(s):
+                forms, inv, cnt = self._node_forms(s, e, a)
                 order = np.argsort(-cnt, kind="stable")[:limit]
                 gid, _, arf = self.arf_of(s, dm, unit, inv)
                 arf_of = dict(zip(gid.tolist(), arf.tolist()))
-                rows = [{"value": " ".join(lex[int(x)] for x in uniq[i] if x >= 0), "hits": int(cnt[i]),
-                         "arf": arf_of.get(int(i))} for i in order]
+                rows = [{"value": forms[i], "hits": int(cnt[i]), "arf": arf_of.get(int(i))} for i in order]
+                summary["nodes_total"] = len(forms)
+            summary["nodes_listed"] = len(rows)
             for r in rows:
                 r["pct"] = r["hits"] / len(s) * 100 if len(s) else 0
         else:
@@ -1506,11 +1556,13 @@ class Corpus:
         key = (sid or "all", attr, unit, int(n), int(skip), within_s)
         with self.lock:
             hit = self._ngram_cache.get(key)
+            gen = self.subc_gen
         if hit is not None:
             return hit
         res = ngrams.table(self, self.doc_mask(sid), attr, unit, int(n), int(skip), within_s)
         with self.lock:
-            self._ngram_cache.put(key, res)
+            if gen == self.subc_gen:
+                self._ngram_cache.put(key, res)
         return res
 
     def _wl_items(self, t, idx):
@@ -1524,6 +1576,7 @@ class Corpus:
         Ties are broken by frequency, then alphabetically."""
         if sort not in self.WL_SORTS:
             raise ValueError(f"Unknown sort {sort}")
+        gen = self.subc_gen
         t = self.ngram_table(sid, attr, unit, n, skip, within_s)
         key = (sid or "all", attr, unit, int(n), int(skip), bool(within_s) and n > 1, int(min_freq), int(min_range),
                item_regex, sort)
@@ -1560,7 +1613,8 @@ class Corpus:
             o = np.lexsort((alpha, -f, primary))
         res = idx[o]
         with self.lock:
-            self._wl_order.put(key, res)
+            if gen == self.subc_gen:
+                self._wl_order.put(key, res)
         return t, res
 
     def wl_row(self, t, i, item=None):
@@ -1599,6 +1653,7 @@ class Corpus:
         key = (sid or "all", attr, unit)
         with self.lock:
             f = self._freq_cache.get(key)
+            gen = self.subc_gen
         if f is None:
             m = self.token_mask(sid).copy()
             um = self.unit_masks[unit]
@@ -1606,7 +1661,8 @@ class Corpus:
                 m &= um
             f = np.bincount(self._cols[attr][m], minlength=len(self._lex[attr]))
             with self.lock:
-                self._freq_cache.put(key, f)
+                if gen == self.subc_gen:
+                    self._freq_cache.put(key, f)
         return f
 
     def collocations(self, cql, sid=None, default_attr="word", attr="lemma", left=5, right=5,
@@ -1695,29 +1751,14 @@ class Corpus:
             raise ValueError(f"Reference list {name} not found in data/reference/")
         idx = self.lex_index(attr)
         vec = np.zeros(len(self._lex[attr]), np.int64)
-        total, declared = 0, None
-        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            parts = [p.strip().strip('"') for p in re.split(r"\t|,(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", line)]
-            if parts[0].lower() in ("#total", "total:", "#size") and len(parts) > 1:
-                declared = int(float(parts[1].replace(" ", "")))
-                continue
-            freq = None
-            for p in reversed(parts[1:]):
-                try:
-                    freq = int(float(p.replace(" ", "")))
-                    break
-                except ValueError:
-                    continue
-            if freq is None or not parts[0]:
-                continue
-            item = parts[0].lower() if lowercase else parts[0]
+        ref = reflist.parse(path.read_bytes())
+        total = 0
+        for item, freq in ref["items"]:
             total += freq
-            i = idx.get(item)
+            i = idx.get(item.lower() if lowercase else item)
             if i is not None:
                 vec[i] += freq
-        res = (vec, declared or total)
+        res = (vec, ref["total"] or total)
         self._ref_cache.put(key, res)
         return res
 
@@ -1726,6 +1767,7 @@ class Corpus:
         key = ("df", sid or "all", attr, unit)
         with self.lock:
             f = self._freq_cache.get(key)
+            gen = self.subc_gen
         if f is None:
             m = self.token_mask(sid).copy()
             um = self.unit_masks[unit]
@@ -1735,7 +1777,8 @@ class Corpus:
             k = np.unique(self.doc_id[m].astype(np.int64) * V + self._cols[attr][m])
             f = (np.bincount(k % V, minlength=V), int(self.doc_mask(sid).sum()))
             with self.lock:
-                self._freq_cache.put(key, f)
+                if gen == self.subc_gen:
+                    self._freq_cache.put(key, f)
         return f
 
     def docfreqs_in(self, other: "Corpus", sid, attr, unit):
@@ -2199,7 +2242,10 @@ class Corpus:
                        "median_a": A["desc"]["median"], "median_b": B["desc"]["median"],
                        **stats.text_level_pair(A["rel"], B["rel"])}
                 if A["boot"] is not None and B["boot"] is not None:
-                    row.update(stats.bootstrap_pair(A["boot"], B["boot"]))
+                    if min(A["units"], B["units"]) > 1:
+                        row.update(stats.bootstrap_pair(A["boot"], B["boot"]))
+                    else:         # resampling a single unit always gives it back: no variation to test
+                        row.update(boot_p=None, boot_lr_lo=None, boot_lr_hi=None)
                     row.update(stats.permutation_pair(A["hu"], A["zu"], B["hu"], B["zu"], n_boot, prng))
                 pairs.append(row)
         m = max(1, len(pairs))
@@ -2297,7 +2343,7 @@ class Corpus:
             v = int(np.count_nonzero(np.bincount(ids[tm], minlength=V))) if n else 0
             nw = int(nwin[idx].sum())
             mat, ub = unit_values(idx)
-            return {"label": label, "docs": int(len(idx)), "docs_mattr": int(len(mat)), "tokens": n, "types": v,
+            return {"label": label, "docs": int(len(idx)), "docs_mattr": int(long[idx].sum()), "tokens": n, "types": v,
                     "ttr": v / n if n else None, "uber": float(stats.uber(n, v)) if n and v < n else None,
                     "mattr": float(sum_d[idx].sum() / (nw * W)) if nw else None,
                     "units_mattr": int(len(mat)), "units_uber": int(len(ub)),
@@ -2514,7 +2560,8 @@ class Corpus:
 
     def fluctuation(self, cql, sid=None, default_attr="word", flt=None, time_attr=None, granularity="year",
                     bin_size=1, attr="lemma", left=5, right=5, within_s=True, exclude_punct=True, stat="logdice",
-                    top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens", expected="ske"):
+                    top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens", expected="ske",
+                    min_size=0):
         """Collocate fluctuation in the spirit of Usage Fluctuation Analysis (McEnery, Brezina & Baker 2019):
         the top collocates of the node in each period, and how much the set changes between adjacent periods."""
         _check_stat(stat)
@@ -2525,6 +2572,7 @@ class Corpus:
             raise ValueError("This corpus has no date or numeric metadata to use as time")
         time_attr = time_attr or ta[0]
         dm = self.query_doc_mask(cql, sid, default_attr)
+        dm &= self.udoc(unit) >= max(1, int(min_size))          # as in over_time
         per, groups = self._period_groups(dm, time_attr, granularity, bin_size)
         col = self._cols[attr]
         V = len(self._lex[attr])
@@ -2724,6 +2772,8 @@ class Corpus:
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         base = self.query_doc_mask(cql, sid, default_attr)
+        if group_subcorpora:           # as in _doc_groups: a subcorpus without documents here is dropped
+            group_subcorpora = [g for g in group_subcorpora if (self.doc_mask(g) & base).any()]
         groups = self._doc_groups(base, group_attr, group_subcorpora)
         lex = self._lex[attr]
         col = self._cols[attr]
@@ -2803,7 +2853,8 @@ class Corpus:
             sc = [g["score"] if g["score"] is not None else -np.inf for g in r["groups"]]
             r["max_score"] = _fin(max(sc))
         rows.sort(key=lambda r: np.inf if r["max_score"] is None else -r["max_score"])
-        return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
+        return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"],
+                            "subcorpus": group_subcorpora[i] if group_subcorpora else None} for i, g in enumerate(G)],
                 "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n,
                 "expected": expected, "overlap_docs": overlap}
 
@@ -2919,9 +2970,7 @@ class Corpus:
         ct = self.contingency(sid, attr, unit, group_attr, group_subcorpora, by_doc)
         M, labels = ct["matrix"], ct["labels"]
         col_sup = [str(x) for x in (col_sup or [])]
-        unknown_parts = [x for x in col_sup if x not in labels]
-        if unknown_parts:
-            raise ValueError(f"Unknown part(s): {', '.join(unknown_parts)}")
+        absent_sup = [x for x in col_sup if x not in labels]      # e.g. a year that the subcorpus lacks
         act = [j for j, l in enumerate(labels) if l not in col_sup]
         sup = [j for j, l in enumerate(labels) if l in col_sup]
         if len(act) < 2:
@@ -2993,7 +3042,7 @@ class Corpus:
             "I": len(cand), "J": len(act), "K": K, "candidates": int(n_cand), "min_freq": int(min_freq),
             "max_rows": int(max_rows), "item_regex": item_regex, "overlap": ct["overlap"],
             "tokens_in_parts": int(sum(ct["sizes"][j] for j in act)), "empty_parts": empty_parts,
-            "unknown_items": unknown_items,
+            "unknown_items": unknown_items, "absent_sup": absent_sup,
             "eig": [{"axis": a + 1, "eigenvalue": float(v), "pct": float(v / tot * 100),
                      "cum": float(res["eig"][:a + 1].sum() / tot * 100)} for a, v in enumerate(res["eig"])],
             "rows": rows, "cols": cols, "rows_sup": rows_sup, "cols_sup": cols_sup,

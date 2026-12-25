@@ -35,11 +35,7 @@ KINDS = ("text_types", "documents")
 MAX_NAME = 120
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+_num = schema_mod._num
 
 
 # ------------------------------------------------------------------ dates
@@ -131,7 +127,7 @@ def normalise(defn: dict, attrs: dict, keys: list) -> dict:
         if lo is None and hi is None:
             continue
         if lo is not None and hi is not None and lo > hi:
-            raise ValueError(f"{attrs[k]['label']}: 'from' ({lo:g}) is after 'to' ({hi:g})")
+            raise ValueError(f"{attrs[k]['label']}: 'from' ({lo:.15g}) is after 'to' ({hi:.15g})")
         out_r[k] = [lo, hi]
     for k, pair in dates.items():
         if k not in attrs:
@@ -240,6 +236,12 @@ def clean_name(name) -> str:
     return name
 
 
+def shorten(name: str, suffix: str = "") -> str:
+    """The name with a suffix, cut with … to the longest name allowed."""
+    room = MAX_NAME - len(suffix)
+    return (name if len(name) <= room else name[:room - 1].rstrip() + "…") + suffix
+
+
 def describe(entry: dict, labels: dict) -> str:
     """A one-line description of a definition for tables and CSV headers."""
     if kind_of(entry) == "documents":
@@ -249,7 +251,7 @@ def describe(entry: dict, labels: dict) -> str:
     for k, v in (entry.get("filters") or {}).items():
         parts.append(f"{labels.get(k, k)} ∈ {{{', '.join(x if x != '' else '(no value)' for x in v)}}}")
     for k, (lo, hi) in (entry.get("ranges") or {}).items():
-        f = lambda x: "…" if x in (None, "") else f"{float(x):g}"
+        f = lambda x: "…" if x in (None, "") else f"{float(x):.15g}"
         parts.append(f"{f(lo)} ≤ {labels.get(k, k)} ≤ {f(hi)}")
     for k, (lo, hi) in (entry.get("dates") or {}).items():
         parts.append(f"{labels.get(k, k)} from {lo or '…'} to {hi or '…'}")

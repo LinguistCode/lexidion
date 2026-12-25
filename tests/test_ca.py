@@ -272,8 +272,8 @@ def test_correspondence_filters_and_errors(random_corpus):
     c = random_corpus
     r = c.correspondence(attr="lc", group_attr="speaker", min_freq=1, item_regex="[a-z]+s")
     assert {p["label"] for p in r["rows"]} <= {"nations", "fears", "is", "was"} and r["K"] == 2
-    with pytest.raises(ValueError, match="Unknown part"):
-        c.correspondence(group_attr="speaker", col_sup=["Z"])
+    r = c.correspondence(group_attr="speaker", min_freq=1, col_sup=["Z"])     # a value this selection lacks
+    assert r["absent_sup"] == ["Z"] and r["cols_sup"] == []
     with pytest.raises(ValueError, match="two active parts"):
         c.correspondence(group_attr="speaker", col_sup=["A", "B"])
     with pytest.raises(ValueError, match="lower the threshold"):
@@ -299,7 +299,7 @@ def test_api_ca(tmp_path, monkeypatch):
         assert r.status_code == 200, r.text
         j = r.json()
         assert j["J"] == 20 and j["rows_sup"][0]["label"] == "fact" and "ms" in j
-        assert cl.post("/api/ca", json={"group_attr": "speaker", "col_sup": ["nope"]}).status_code == 400
+        assert cl.post("/api/ca", json={"group_attr": "speaker", "col_sup": ["nope"]}).json()["absent_sup"] == ["nope"]
         assert cl.post("/api/ca", json={"group_attr": "speaker", "max_rows": 1}).status_code == 422
 
 

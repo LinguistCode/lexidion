@@ -66,12 +66,19 @@ def xml_name(name: str, taken: set) -> str:
     return n
 
 
+_XML_BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")   # not allowed in XML 1.0
+
+
+def _esc(s: str, ent: dict) -> str:
+    return escape(_XML_BAD.sub("\ufffd", s), ent)
+
+
 _ATTR_ENT = {'"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;"}
 
 
 def _attr(v) -> str:
     """A double-quoted XML attribute value on one line (vertical structures are one line each)."""
-    return '"' + escape(str(v), _ATTR_ENT) + '"'
+    return '"' + _esc(str(v), _ATTR_ENT) + '"'
 
 
 def _meta_attrs(doc: dict, n: int) -> str:
@@ -88,7 +95,7 @@ def _meta_attrs(doc: dict, n: int) -> str:
 
 def _escaped_lexicons(corpus, attrs, quotes=False):
     ent = {'"': "&quot;"} if quotes else {}
-    return {a: [escape(s, ent) for s in corpus.lexicon(a)] for a in attrs}
+    return {a: [_esc(s, ent) for s in corpus.lexicon(a)] for a in attrs}
 
 
 def _structure(corpus, a: int, z: int):

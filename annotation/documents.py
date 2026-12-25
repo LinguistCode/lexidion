@@ -34,6 +34,7 @@ A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _SPACES = re.compile(r"[ \t  -​  　]+")
 
@@ -157,6 +158,9 @@ def _pptx(path) -> list[str]:
     with zipfile.ZipFile(path) as zf:
         for slide in _slide_order(zf):
             root = _xml(zf, slide)
+            for alt in root.iter(MC + "AlternateContent"):      # the same shape twice, for older versions
+                for old in alt.findall(MC + "Fallback") if alt.find(MC + "Choice") is not None else []:
+                    alt.remove(old)
             for p in root.iter(A + "p"):
                 lines, cur = [], []
                 for e in p:

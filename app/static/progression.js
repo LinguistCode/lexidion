@@ -30,7 +30,7 @@ function freqPlot(plot, by, attr) {
   $("#fr-plot-title").textContent = pgView() !== "barcode" ? "Progression" : by === "doc_attr" ? `Dispersion plot by ${attrLabel(attr)}` : "Dispersion plot";
   pgSync();
   if (pgView() === "barcode") { $("#fr-plot").replaceChildren(dispPlot(plot)); return; }
-  if (PG.res && PG.key === JSON.stringify(pgBody())) pgDraw(); else pgRun();
+  if (PG.res && PG.key === pgKey(pgBody())) pgDraw(); else pgRun();
 }
 
 function pgBody() {
@@ -39,14 +39,24 @@ function pgBody() {
     bandwidth: bw > 0 ? bw : null };
 }
 
+const pgKey = body => JSON.stringify([S.corpus, S.defs, body]);
+
 async function pgRun() {
   showError("");
   const body = pgBody();
   if (body.queries.length > 7) { showError("At most 7 other queries."); return; }
+  const live = latest("pg"), key = pgKey(body);
   try {
-    PG.res = await api("/api/progression", body);
-    PG.key = JSON.stringify(body);
-  } catch (e) { showError(e.message); return; }
+    const res = await api("/api/progression", body);
+    if (!live()) return;
+    PG.res = res; PG.key = key;
+  } catch (e) {
+    if (!live()) return;
+    PG.res = PG.key = null;                 // not the curves of another query under this one
+    $("#fr-plot").replaceChildren();
+    showError(e.message);
+    return;
+  }
   pgDraw();
 }
 

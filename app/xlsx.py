@@ -67,10 +67,10 @@ def _cell(ws, v, style=None):
         c = WriteOnlyCell(ws, value=v)
     else:
         s = clean(str(v))
-        if style is None and not s.startswith("="):
+        if style is None and s[0] not in "=#":
             return s
         c = WriteOnlyCell(ws, value=s)
-        c.data_type = "s"          # "=..." would otherwise be stored as a formula
+        c.data_type = "s"          # "=..." would otherwise be stored as a formula, "#N/A" as an error
     if style is not None:
         c._style = copy(style)     # the template's style indexes (setting font/alignment per cell is slow)
     return c

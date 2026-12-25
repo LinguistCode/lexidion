@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import math
 import re
 from pathlib import Path
+
+from .jsonfile import read_json
 
 TYPES = ("category", "number", "date", "text")
 PRECISIONS = ("year", "month", "day")
@@ -70,9 +73,10 @@ def date_number(parsed) -> float:
 
 def _num(v):
     try:
-        return float(v)
+        x = float(v)
     except (TypeError, ValueError):
         return None
+    return x if math.isfinite(x) else None      # "nan" and "inf" are not numbers here
 
 
 def _present(docs, k):
@@ -113,17 +117,13 @@ def infer(docs) -> dict:
             "kwic": None}
 
 
-def load_saved(corpus_dir: Path | None) -> dict:
+def load_saved(corpus_dir: Path | None, problems: list | None = None) -> dict:
     if corpus_dir is None:
         return {}
-    p = Path(corpus_dir) / SCHEMA_FILE
-    if not p.exists():
-        return {}
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    data, problem = read_json(Path(corpus_dir) / SCHEMA_FILE)
+    if problem and problems is not None:
+        problems.append(problem)
+    return data or {}
 
 
 def validate(saved: dict, names: list[str]) -> dict:

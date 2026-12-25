@@ -32,6 +32,8 @@ import traceback
 import urllib.request
 from pathlib import Path
 
+from app.jsonfile import read_json
+
 APP_NAME = "Lexidion Lab"
 APP_ID = "LinguistCode.Lexidion"          # Windows AppUserModelID (taskbar grouping, icon)
 DEFAULT_PORT = 38765
@@ -90,13 +92,13 @@ def migrate_config(base: Path | None = None) -> Path | None:
 
 def read_settings(cfg: Path) -> dict:
     try:
-        return json.loads((cfg / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return read_json(cfg / "settings.json")[0] or {}
+    except OSError:
         return {}
 
 
 def write_settings(cfg: Path, changes: dict):
-    s = {**read_settings(cfg), **changes}
+    s = {**(read_json(cfg / "settings.json")[0] or {}), **changes}     # OSError: do not write over it
     cfg.mkdir(parents=True, exist_ok=True)
     tmp = cfg / "settings.tmp"
     tmp.write_text(json.dumps(s, indent=2, ensure_ascii=False), encoding="utf-8")

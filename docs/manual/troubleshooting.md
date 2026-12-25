@@ -69,6 +69,12 @@ are counted ([How matching works](cql.md#how-matching-works)).
 
 ## Corpora
 
+**Corpus info shows a "damaged file" card.** A file of the corpus folder that holds your own work
+(`subcorpora.json`, `excluded.json` or `schema.json`) cannot be read as such, for example after a
+crash or a synchronisation conflict. The app goes on without its content and keeps it as
+`<name>.damaged` in the same folder, so that nothing is lost: repair it, or restore an earlier
+version from your backup or synchronised drive, then restart the app.
+
 **A corpus build failed.** Open **Details** in the task list: the last lines of the output give the
 error. Common causes: the folder contains no `.txt` files; a metadata CSV has no `file` column, or
 its file names do not match; the spaCy model for the language is missing (French needs the French
