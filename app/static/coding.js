@@ -97,8 +97,8 @@ const fold = x => x.trim().toLocaleLowerCase();
 function passageNote(i) {
   const ps = CD.passages?.[i];
   if (!ps?.length) return "";
-  const txt = p => `${p.codes.map(c => `${c.dim}: ${c.cat}`).join(" · ") || "no category"} (${p.project}, coder ${p.coder})`;
-  return el("span", { class: "rd-in", title: "In a passage of a reading project:\n" + ps.map(p => txt(p) + (p.note ? ` · note: ${p.note}` : "")).join("\n") },
+  const txt = p => `${p.codes.map(c => `${c.dim}: ${c.cat}`).join("; ") || "no category"} (${p.project}, coder ${p.coder})`;
+  return el("span", { class: "rd-in", title: "In a passage of a reading project:\n" + ps.map(p => txt(p) + (p.note ? `; note: ${p.note}` : "")).join("\n") },
     "In a passage: " + ps.map(txt).join("; "));
 }
 function suggestions(i, d) {
@@ -113,12 +113,12 @@ function suggestions(i, d) {
 function renderInfo() {
   const P = CD.proj;
   const s = P.summary, n = activeCount(), removed = P.view.length - n, hist = P.history || [];
-  $("#cd-info").replaceChildren(el("code", {}, P.cql), ` · ${P.subcorpus_name || "Whole corpus"} · `,
-    el("b", {}, fmtInt(n)), ` lines sampled from ${fmtInt(P.total_hits)} hits · seed ${P.seed}`,
+  $("#cd-info").replaceChildren(el("code", {}, P.cql), `; ${P.subcorpus_name || "Whole corpus"}; `,
+    el("b", {}, fmtInt(n)), ` lines sampled from ${fmtInt(P.total_hits)} hits; seed ${P.seed}`,
     removed ? ` (${fmtInt(removed)} more removed)` : "",
-    P.max_per_doc ? ` · max ${P.max_per_doc} per document` : "", ` · ${P.dimensions.length} dimension${P.dimensions.length === 1 ? "" : "s"}`,
+    P.max_per_doc ? `; max ${P.max_per_doc} per document` : "", `; ${P.dimensions.length} dimension${P.dimensions.length === 1 ? "" : "s"}`,
     hist.length ? el("span", { class: "cd-hist", title: "Earlier queries:\n" + hist.map(h => `${h.cql} (${h.subcorpus_name || "Whole corpus"}) until ${h.until}`).join("\n") },
-      ` · query changed ${hist.length === 1 ? "once" : hist.length + " times"}`) : "");
+      `; query changed ${hist.length === 1 ? "once" : hist.length + " times"}`) : "");
   const done = s.progress[CD.coder] || 0;
   $("#cd-bar").style.width = `${(100 * done / Math.max(1, n)).toFixed(1)}%`;
   $("#cd-prog").textContent = `${fmtInt(done)} / ${fmtInt(n)} fully coded by ${CD.coder}`;
@@ -187,7 +187,7 @@ function renderLines(keep) {
   t.replaceChildren();
   const above = detSettings().place === "above";
   t.classList.toggle("det-above", above);
-  kwicHead(t, above ? "code-above" : "code", [above ? { key: "src", label: "#", w: "64px" } : { key: "src", label: "# · source", w: "118px" }, { key: "left", label: "Left context", w: null, cls: "left" },
+  kwicHead(t, above ? "code-above" : "code", [above ? { key: "src", label: "#", w: "64px" } : { key: "src", label: "# and source", w: "118px" }, { key: "left", label: "Left context", w: null, cls: "left" },
     { key: "node", label: "Node", w: "130px", cls: "node" }, { key: "right", label: "Right context", w: null },
     ...P.dimensions.map((d, k) => ({ key: "dim" + k, label: d.name, w: "160px", cls: "dimh" })), { key: "note", label: "Note", w: "130px" }]);
   const span = 5 + P.dimensions.length;
@@ -477,7 +477,7 @@ async function loadLibrary() {
 function renderLibrary() {
   const sel = $("#cd-lib"), prev = sel.value;
   sel.replaceChildren(el("option", { value: "" }, CD.library.length ? "Saved dimensions…" : "No saved dimension yet"),
-    ...CD.library.map(d => el("option", { value: d.name, title: d.categories.join(" · ") }, `${d.name} (${d.categories.join(", ")})`)));
+    ...CD.library.map(d => el("option", { value: d.name, title: d.categories.join(", ") }, `${d.name} (${d.categories.join(", ")})`)));
   sel.value = CD.library.some(d => d.name === prev) ? prev : "";
   $("#cd-lib-add").disabled = $("#cd-lib-del").disabled = !sel.value;
 }
@@ -525,7 +525,7 @@ async function previewRequery() {
     if (CD.requery !== q) return;
     q.res = r;
     box.replaceChildren(el("p", {}, "New query: ", el("code", {}, q.body.query), ` (${q.body.qtype}) in `, el("b", {}, q.subc),
-      q.body.filter ? " with the current filter" : "", ` · ${fmtInt(r.total_hits)} hits.`),
+      q.body.filter ? " with the current filter" : "", `; ${fmtInt(r.total_hits)} hits.`),
       el("p", {}, `The sample will have ${fmtInt(r.n)} lines: `, el("b", {}, `${fmtInt(r.kept)} stay`), ` with their codes (${fmtInt(r.kept_coded)} coded), `,
         el("b", {}, `${fmtInt(r.dropped)} leave`), r.dropped_coded ? ` (${fmtInt(r.dropped_coded)} coded: their codes are lost)` : "", ` and ${fmtInt(r.added)} new lines are drawn. Click Save to apply.`),
       el("button", { type: "button", class: "btn small", onclick: () => { CD.requery = null; previewRequery(); } }, "Keep the current query"));
@@ -550,7 +550,7 @@ function openForm(edit) {
   if (rdEdit) {
     const P = CD.proj;
     $("#cd-ename").value = P.name;
-    $("#cd-form-info").textContent = `Reading project · ${rdSelectionNote(P)} · created ${P.created}.`;
+    $("#cd-form-info").textContent = `Reading project; ${rdSelectionNote(P)}; created ${P.created}.`;
     box.replaceChildren(...P.dimensions.map(d => dimCard(d)));
     if (!P.dimensions.length) box.append(dimCard());
   } else if (edit) {
@@ -558,7 +558,7 @@ function openForm(edit) {
     $("#cd-ename").value = P.name;
     $("#cd-esize").value = P.view.length;
     const removed = P.view.length - activeCount();
-    $("#cd-form-info").textContent = `Query ${P.cql} · ${P.subcorpus_name} · seed ${P.seed} · ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}${removed ? ` · ${fmtInt(removed)} of the lines drawn were removed by hand` : ""}${P.cochran ? ` · initial size ${fmtInt(P.cochran.n)} from Cochran (1977): ${cochranLabel(P.cochran)}` : ""}. Created ${P.created}.`;
+    $("#cd-form-info").textContent = `Query ${P.cql}; ${P.subcorpus_name}; seed ${P.seed}; ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}${removed ? `; ${fmtInt(removed)} of the lines drawn were removed by hand` : ""}${P.cochran ? `; initial size ${fmtInt(P.cochran.n)} from Cochran (1977): ${cochranLabel(P.cochran)}` : ""}. Created ${P.created}.`;
     $("#cd-rq-cur").replaceChildren("Lines of ", el("code", {}, P.query_text || P.cql), ` in ${P.subcorpus_name || "Whole corpus"}. To code the lines of another query, run it in Concordance, then come back here.`);
     const q = S.q || {};
     $("#cd-rq-use").disabled = !q.text?.trim();
@@ -708,10 +708,10 @@ function ciBar(p, lo, hi, color) {
 }
 function testCards(res) {
   if (res.chi2 === undefined) { statCard("Test", "needs at least two groups and two categories with lines"); return; }
-  statCard(`χ² (df = ${res.df})`, `${fmtNum(res.chi2, 2)} · p = ${fmtP(res.p)}`, "Pearson's chi-squared test of independence");
+  statCard(`χ² (df = ${res.df})`, `${fmtNum(res.chi2, 2)}; p = ${fmtP(res.p)}`, "Pearson's chi-squared test of independence");
   if (res.p_sim !== undefined) statCard("Monte Carlo p", `${fmtP(res.p_sim)} (${fmtInt(res.n_sim)} permutations)`, "Exact-in-spirit p-value from permuting the codes (Hope 1968); use it when expected counts are small");
   statCard("Cramér's V", fmtNum(res.cramers_v, 3), "Effect size of the association (0 = none, 1 = perfect)");
-  if (res.fisher_p !== undefined) statCard("Fisher's exact test", `p = ${fmtP(res.fisher_p)} · OR = ${fmtNum(res.odds_ratio, 2)}`);
+  if (res.fisher_p !== undefined) statCard("Fisher's exact test", `p = ${fmtP(res.fisher_p)}; OR = ${fmtNum(res.odds_ratio, 2)}`);
   if (res.small_expected) statCard("Warning", `${res.small_expected} of ${res.cells} cells expect < 5 lines: rely on the Monte Carlo p`, "", true);
 }
 function crossTable(res, rowsLabel) {
@@ -750,7 +750,7 @@ function stackedBars(labels, props, cats, ns, title) {
     props[r].forEach((p, k) => {
       if (!p) return;
       const rect = add("rect", { x: x(acc), y, width: Math.max(0, x(acc + p) - x(acc)), height: rowH - 8, fill: CAT_COLORS[k % CAT_COLORS.length] });
-      const t = document.createElementNS(svgNS, "title"); t.textContent = `${lab} · ${cats[k]}: ${pct(p)}`; rect.append(t);
+      const t = document.createElementNS(svgNS, "title"); t.textContent = `${lab}, ${cats[k]}: ${pct(p)}`; rect.append(t);
       if (p > 0.07) add("text", { x: (x(acc) + x(acc + p)) / 2, y: y + 15, "text-anchor": "middle", style: `fill:${[0, 3, 5, 7, 9, 11].includes(k % 12) ? "#fff" : "#1a1c1c"}`, "font-size": 12 }, pct(p, 0));
       acc += p;
     });
@@ -794,8 +794,8 @@ function renderAgreement(res) {
   $("#ca-stats").replaceChildren();
   $("#ca-out").replaceChildren(...res.dims.map(d => {
     const head = el("p", {}, d.n < 2 ? `Only ${d.n} lines coded by both on this dimension.` :
-      el("span", {}, `${fmtInt(d.n)} lines coded by both · agreement ${pct(d.agreement)} · Cohen's κ = `, el("b", {}, fmtNum(d.kappa, 3)),
-        d.kappa_ci ? ` ${ivl(fmtNum(d.kappa_ci[0], 3), fmtNum(d.kappa_ci[1], 3))}` : "", " · Krippendorff's α = ", el("b", {}, fmtNum(d.alpha, 3)),
+      el("span", {}, `${fmtInt(d.n)} lines coded by both; agreement ${pct(d.agreement)}; Cohen's κ = `, el("b", {}, fmtNum(d.kappa, 3)),
+        d.kappa_ci ? ` ${ivl(fmtNum(d.kappa_ci[0], 3), fmtNum(d.kappa_ci[1], 3))}` : "", "; Krippendorff's α = ", el("b", {}, fmtNum(d.alpha, 3)),
         d.alpha_ci ? ` ${ivl(fmtNum(d.alpha_ci[0], 3), fmtNum(d.alpha_ci[1], 3))}` : ""));
     const conf = d.confusion ? el("table", { class: "data ct" },
       el("thead", {}, el("tr", {}, el("th", {}, `${res.coder} ↓ / ${res.coder2} →`), ...d.categories.map(c => el("th", { class: "num" }, c)))),

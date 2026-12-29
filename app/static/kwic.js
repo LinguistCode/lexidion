@@ -149,5 +149,8 @@ const KWIC_RO = typeof ResizeObserver === "function" ? new ResizeObserver(entrie
 function kwicWatch(table) {
   if (KWIC_RO && !table._watched) { table._watched = true; KWIC_RO.observe(table); }
   requestAnimationFrame(() => kwicAlign(table));
-  document.fonts?.ready.then(() => kwicAlign(table));
+  document.fonts?.ready.then(() => {
+    if (!table.classList.contains("sentence") && !store.get("cols." + table._kind, null)) kwicFitNode(table);
+    kwicAlign(table);
+  });
 }

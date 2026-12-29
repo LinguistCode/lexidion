@@ -353,7 +353,7 @@ def build() -> str:
     for n, (f, cid, p) in enumerate(CHAPTERS, 1):
         sec, heads = render_chapter(f, cid, slug_maps)
         # the chapter's number and part above its title (not a heading: not in the search index)
-        sec = sec.replace(">\n", f'>\n<p class="chapter-kicker">Chapter {n} · {html.escape(p)}</p>\n', 1)
+        sec = sec.replace(">\n", f'>\n<p class="chapter-kicker">Chapter {n}, {html.escape(p)}</p>\n', 1)
         sections.append(sec)
         if p != part:
             if part is not None:

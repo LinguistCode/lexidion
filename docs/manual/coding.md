@@ -173,7 +173,7 @@ the residual, the expected count and the Wilson interval of the row percentage. 
 shows the row percentages. The **Docs** column gives the number of documents behind the lines of
 each row.
 
-Cards: Pearson's χ² test of independence with its p, a **Monte Carlo p** from 10,000 random
+Figures above the table: Pearson's χ² test of independence with its p, a **Monte Carlo p** from 10,000 random
 permutations of the codes (seed 12345; $p = (b+1)/(B+1)$; [Hope 1968](references.md#hope1968)),
 **Cramér's V**, and for 2×2 tables **Fisher's exact test** with the odds ratio
 ([Agresti 2013](references.md#agresti2013)). The formulas are those of the

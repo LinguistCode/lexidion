@@ -32,7 +32,7 @@ project](coding.md).
 - **On the right**: the number of hits, the relative frequency (per million in the unit of the top
   bar), the number of documents with at least one hit, and the time the search took.
 - **Each line**: its number, the document label (the first two attributes of the document, such as
-  *Bush · 2001-02-12*; hover over it to see all its metadata), the left context, the node and the
+  *Bush, 2001-02-12*; hover over it to see all its metadata), the left context, the node and the
   right context. Hover over a word to see its lemma, tag and Universal POS.
 - **Columns**: drag the edge of a column's header to make it wider or narrower; double-click the
   edge to go back to the default widths. The widths are remembered. Each hit takes one line: a

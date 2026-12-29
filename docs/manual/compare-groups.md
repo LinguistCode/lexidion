@@ -46,7 +46,7 @@ Only the documents that the query can match are grouped: a query restricted to
 
 ## Reading the results
 
-**Cards.** *Text-level tests* names the unit of observation (documents, or the level chosen
+**Figures.** *Text-level tests* names the unit of observation (documents, or the level chosen
 automatically). With more than two groups, **Kruskal–Wallis** tests whether the groups differ at
 all at the text level. A **warning** appears when documents belong to more than one group (possible
 with overlapping subcorpora). The tests assume independent samples, so the pairs that share documents
@@ -65,7 +65,7 @@ pooled relative frequency, and the mean, median and standard deviation of the re
 per unit.
 
 **Pairwise table** (*Pairwise comparisons: significance of each difference*, right under the
-summary cards, above the plot). It answers whether the difference between two groups, for
+summary figures, above the plot). It answers whether the difference between two groups, for
 example two subcorpora, is statistically significant. For each pair of groups A vs B:
 
 | Column | Level | Meaning |

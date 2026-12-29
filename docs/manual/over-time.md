@@ -49,9 +49,9 @@ Hover a point for its figures.
 **Table.** For each period: documents (and units), hits, size, relative frequency, its 95%
 interval, the trend value, and *peak* or *trough*.
 
-**Cards.**
+**Figures.**
 
-| Card | Meaning |
+| Figure | Meaning |
 |---|---|
 | **Kendall's τ** (periods) | monotonic trend of the per-period frequency (Mann–Kendall test), with p |
 | **Theil–Sen slope** | the median of the slopes between all pairs of periods, per year (or per unit of a numeric time attribute), with a 95% interval |

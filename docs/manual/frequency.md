@@ -47,12 +47,12 @@ text.
 
 ## Reading the results
 
-The line above the cards gives the number of hits, the relative frequency and the size of the
+The first line of the results gives the number of hits, the relative frequency and the size of the
 (sub)corpus searched.
 
-**Cards** (query as a whole):
+**Figures** (query as a whole):
 
-| Card | Meaning |
+| Figure | Meaning |
 |---|---|
 | **Range (documents)** | number of documents with at least one hit / number of documents searched |
 | **DP / DPnorm** | Gries's deviation of proportions over documents: 0 = hits spread exactly in proportion to document sizes, close to 1 = all in one small part of the corpus (see [below](#dispersion)) |
@@ -161,7 +161,7 @@ $r_i = 0$):
 $$\sigma = \sqrt{\frac{1}{p}\sum_{i=1}^{p}(r_i - \bar{r})^2}, \qquad CV = \frac{\sigma}{\bar{r}}, \qquad D = 1 - \frac{CV}{\sqrt{p - 1}}$$
 
 $CV$ is at most $\sqrt{p-1}$, reached when all the hits are in one document, so $D$ lies between 0
-and 1. The card shows $\sigma$ in the relative-frequency base of the top bar. For *freedom* in the
+and 1. The tooltip of the figure gives $\sigma$ in the relative-frequency base of the top bar. For *freedom* in the
 demo corpus (83 documents), $D$ = 0.794 and $CV$ = 1.87, against DP = 0.518.
 
 ### Average reduced frequency
@@ -222,7 +222,7 @@ that minimum). The curve is drawn at 1,000 points.
 - The dispersion plot, like ARF, depends on the order of the documents. Its 1,000 parts are equal
   shares of the lane's text, so lanes of different sizes have parts of different lengths: compare
   the shape of the lanes, not the number of marks.
-- An expected frequency below 5 makes the χ² approximation unreliable (the card warns).
+- An expected frequency below 5 makes the χ² approximation unreliable (a warning says so).
 - The progression views depend on the order of the documents too, and on their sizes: a long
   document takes more of the $x$ axis. The density is descriptive (it comes with no test), and its
   shape depends on $h$: compare curves drawn with the same bandwidth.

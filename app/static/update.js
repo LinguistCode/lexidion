@@ -44,7 +44,7 @@ function upRender() {
   $("#update-pill").hidden = false;
   show("#up-release", true);
   $("#up-title").textContent = `Version ${r.latest} is available`;
-  $("#up-date").textContent = r.published ? `published ${new Date(r.published).toLocaleDateString()} · you have ${st.current}` : `you have ${st.current}`;
+  $("#up-date").textContent = r.published ? `published ${new Date(r.published).toLocaleDateString()}; you have ${st.current}` : `you have ${st.current}`;
   $("#up-notes").textContent = (r.notes || "").trim() || "No notes for this version.";
   $("#up-page").href = r.url;
   show("#up-page", true);

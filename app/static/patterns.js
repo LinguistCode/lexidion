@@ -44,11 +44,11 @@ function renderComp() {
   const res = PT.comp, G = res.groups || [];
   const posName = { N: "noun", V: "verb", ADJ: "adjective" };
   $("#pt-summary").replaceChildren(el("b", {}, fmtInt(res.total)), ` uses of the lemma `, el("b", {}, res.lemma), ` in ${res._ask.subName}: `,
-    Object.entries(res.by_pos).sort((a, b) => b[1] - a[1]).map(([p, n]) => `${posName[p] || p} ${fmtInt(n)} (${fmtNum(100 * n / res.total, 1)}%)`).join(" · "), ` · ${res.ms} ms`);
+    Object.entries(res.by_pos).sort((a, b) => b[1] - a[1]).map(([p, n]) => `${posName[p] || p} ${fmtInt(n)} (${fmtNum(100 * n / res.total, 1)}%)`).join("; "), `; ${res.ms} ms`);
   $("#pt-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#pt-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   if (res.test?.chi2 !== undefined && res.test.chi2 !== null) {
-    card(`Patterns × ${res.grouped_by}: χ² (df = ${res.test.df})`, `${fmtNum(res.test.chi2, 2)} · p = ${fmtP(res.test.p)}`, "Do the groups use the lemma in different patterns? (all parts of speech together; rows below the minimum frequency left out)");
+    card(`Patterns × ${res.grouped_by}: χ² (df = ${res.test.df})`, `${fmtNum(res.test.chi2, 2)}; p = ${fmtP(res.test.p)}`, "Do the groups use the lemma in different patterns? (all parts of speech together; rows below the minimum frequency left out)");
     if (res.test.p_sim !== null && res.test.p_sim !== undefined) card("Monte Carlo p", fmtP(res.test.p_sim));
     card("Cramér's V", fmtNum(res.test.cramers_v, 3));
     if (res.test.small_expected) card("Warning", `${res.test.small_expected} of ${res.test.cells} cells expect < 5: use the Monte Carlo p`, "", true);
@@ -65,7 +65,7 @@ function renderComp() {
   for (const r of res.rows) {
     if (r.node_pos !== cur) {
       cur = r.node_pos;
-      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 5 + G.length }, `${(posName[cur] || cur).toUpperCase()} · ${fmtInt(res.by_pos[cur])} uses`)));
+      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 5 + G.length }, `${cap(posName[cur] || cur)}: ${fmtInt(res.by_pos[cur])} uses`)));
     }
     body.push(el("tr", {},
       el("td", {}, el("b", {}, r.pattern)),
@@ -74,7 +74,7 @@ function renderComp() {
       el("td", { class: "num" }, fmtRf(r.pm, 1)),
       ...(r.groups || []).map(g => {
         const cls = g.res === null || g.res === undefined ? "" : g.res > 1.96 ? "res-pos" : g.res < -1.96 ? "res-neg" : "";
-        return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses · ${fmtRf(g.pm, 1)} ${rfShort()} · adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
+        return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses; ${fmtRf(g.pm, 1)} ${rfShort()}; adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
       }),
       el("td", { class: "pn nowrap" }, r.cql ? el("span", {}, pnButtons(() => concordanceFor(r.cql, res._ask.sub)),
         el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => { setSubc(res._ask.sub || ""); codingNewFrom(r.cql, `${res.lemma}: ${r.pattern}`); } }, "Code")) : "")));
@@ -112,7 +112,7 @@ function renderShell() {
   const res = PT.shell, G = res.groups || [];
   const show = $("#ps-show").value;
   $("#ps-show-l").hidden = !G.length;
-  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${res._ask.subName} (${fmtInt(res.size)} tokens) · ${res.ms} ms${overlapNote(res.overlap_docs)}`);
+  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""}; ${res._ask.subName} (${fmtInt(res.size)} tokens); ${res.ms} ms${overlapNote(res.overlap_docs)}`);
   const head = el("tr", {}, el("th", {}, "Noun"), el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."),
     el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, `${rfLong()} tokens`), el("th", { class: "num" }, "Docs"),
     ...G.map(g => el("th", { class: "num" }, g.label)), el("th", {}, ""));
@@ -121,14 +121,14 @@ function renderShell() {
   for (const r of res.rows) {
     if (r.noun !== cur) {
       cur = r.noun;
-      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 7 + G.length }, `${r.noun} · ${fmtInt(r.noun_total)} uses as a noun`)));
+      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 7 + G.length }, `${r.noun}: ${fmtInt(r.noun_total)} uses as a noun`)));
     }
     const gv = g => show === "pct" ? (g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "%") : show === "pm" ? fmtRf(g.pm, 1) : fmtInt(g.n);
     body.push(el("tr", { class: r.n ? "" : "zero" },
       el("td", {}, r.noun), el("td", { title: r.example }, el("b", {}, r.pattern), el("span", { class: "ex" }, " " + r.example)),
       el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, r.pct_noun === null ? "–" : fmtNum(100 * r.pct_noun, 1) + "%"),
       el("td", { class: "num" }, fmtRf(r.pm, 2)), el("td", { class: "num" }, fmtInt(r.docs)),
-      ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)} · ${fmtRf(g.pm, 2)} ${rfShort()} · ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
+      ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)}; ${fmtRf(g.pm, 2)} ${rfShort()}; ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
       el("td", { class: "pn nowrap" }, r.n ? el("span", {}, pnButtons(() => concordanceFor(r.cql, res._ask.sub)),
         el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => { setSubc(res._ask.sub || ""); codingNewFrom(r.cql, `${r.noun}: ${r.pattern}`); } }, "Code")) : "")));
   }
@@ -162,13 +162,13 @@ function renderDup() {
   const res = PT.dup;
   renderExclusions(res.excluded);
   const bk = res.by_kind;
-  $("#du-summary").replaceChildren(res.clusters.length ? el("span", {}, el("b", {}, fmtInt(res.clusters.length)), ` groups: ${bk.exact} exact, ${bk.near} near-identical, ${bk.overlap} overlapping · ${fmtInt(res.docs_involved)} documents · ${res.ms} ms`)
+  $("#du-summary").replaceChildren(res.clusters.length ? el("span", {}, el("b", {}, fmtInt(res.clusters.length)), ` groups: ${bk.exact} exact, ${bk.near} near-identical, ${bk.overlap} overlapping; ${fmtInt(res.docs_involved)} documents; ${res.ms} ms`)
     : `No duplicates found at these settings (${res.ms} ms).`);
-  const meta = m => kwicKeys(m).slice(0, 3).map(k => m[k]).filter(Boolean).join(" · ");
+  const meta = m => kwicKeys(m).slice(0, 3).map(k => m[k]).filter(Boolean).join(", ");
   $("#du-out").replaceChildren(...res.clusters.map((cl, ci) => {
     const keeper = cl.docs.find(d => d.keeper);
     return el("div", { class: "card table-card du-cluster" },
-      el("div", { class: "du-head" }, el("span", { class: "chip du-" + cl.kind }, KIND[cl.kind]), ` ${cl.docs.length} documents · max. Jaccard ${fmtNum(cl.max_jaccard, 3)} · max. containment ${fmtNum(cl.max_containment, 3)}`),
+      el("div", { class: "du-head" }, el("span", { class: "chip du-" + cl.kind }, KIND[cl.kind]), ` ${cl.docs.length} documents; max. Jaccard ${fmtNum(cl.max_jaccard, 3)}; max. containment ${fmtNum(cl.max_containment, 3)}`),
       el("table", { class: "data" },
         el("thead", {}, el("tr", {}, el("th", {}, "Exclude"), el("th", {}, "Document"), el("th", {}, ""), el("th", { class: "num" }, "Words"),
           el("th", { class: "num", title: `vs. ${keeper.key}` }, "Jaccard"), el("th", { class: "num", title: `vs. ${keeper.key}` }, "Containment"), el("th", {}, ""), el("th", {}, ""))),

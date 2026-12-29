@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lexidion Lab</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='40' fill='%23024127'/%3E%3Cpath transform='translate(41.75 229.87) scale(0.13766 -0.13766)' fill='%23e8c06a' d='M1243 152Q1153 85 1063.0 27.5Q973 -30 887 -30Q847 -30 817.0 0.5Q787 31 755.0 113.5Q723 196 680.0 348.0Q637 500 572 743Q517 946 473.0 1057.5Q429 1169 395.5 1217.0Q362 1265 337.5 1275.0Q313 1285 297 1285Q277 1285 237.5 1270.5Q198 1256 136 1214L95 1294Q147 1347 212.5 1396.5Q278 1446 343.5 1478.0Q409 1510 461 1510Q501 1510 529.5 1497.5Q558 1485 584.0 1445.0Q610 1405 639.5 1324.5Q669 1244 710.0 1108.5Q751 973 812 768Q895 487 957.5 333.5Q1020 180 1068 180Q1100 180 1132.0 193.5Q1164 207 1213 237ZM568 872Q498 662 457.5 465.0Q417 268 379 47Q360 45 315.0 35.0Q270 25 217.5 11.5Q165 -2 121.0 -13.5Q77 -25 59 -30L10 32Q90 134 163.5 268.5Q237 403 299.5 548.0Q362 693 410.0 829.0Q458 965 487 1070Q498 1061 511.0 1032.0Q524 1003 536.5 969.0Q549 935 557.5 907.5Q566 880 568 872Z'/%3E%3C/svg%3E">
+<!-- the concordance measures its text to fit the columns: its font is loaded from the start -->
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/gentium-book-plus-latin-400-normal.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/gentium-book-plus-latin-700-normal.woff2">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/prefs.js"></script>
@@ -74,25 +77,36 @@
   <!-- ================================================================ DASHBOARD -->
   <section class="page" id="page-dash">
     <h1>Dashboard</h1>
-    <div class="dash-corpus card" id="dash-corpus"></div>
-    <div class="tiles">
-      <a class="tile" href="#kwic"><i data-icon="kwic"></i><b>Concordance</b><span>Find words, lemmas, phrases or CQL patterns and see them in context.</span></a>
-      <a class="tile" href="#freq"><i data-icon="freq"></i><b>Frequency</b><span>Distribution of a search across <span class="ex-groups">text types</span>, documents or forms, with tests.</span></a>
-      <a class="tile" href="#wl"><i data-icon="list"></i><b>Word list</b><span>Every word, lemma or tag of the corpus, or its n-grams and skip-grams, with frequency, range, DP and ARF.</span></a>
-      <a class="tile" href="#coll"><i data-icon="coll"></i><b>Collocations</b><span>Words that co-occur with your search: logDice, MI, T-score, log-likelihood.</span></a>
-      <a class="tile" href="#kw"><i data-icon="key"></i><b>Keywords</b><span>Compare a subcorpus with another or with a reference list.</span></a>
-      <a class="tile" href="#cmp"><i data-icon="cmp"></i><b>Compare groups</b><span>Is a search more frequent in one group of documents (<span class="ex-group">text type</span>) than another? Token-level and text-level tests, pair by pair.</span></a>
-      <a class="tile" href="#pat"><i data-icon="pat"></i><b>Patterns</b><span>What follows a word (N that, ADJ of n, V to-inf…) and shell-noun patterns (N-cl, N-be-cl, th-N, th-be-N), by group.</span></a>
-      <a class="tile" href="#code"><i data-icon="tag"></i><b>Coding</b><span>Code a random sample of concordance lines on your own dimensions, then cross-tabulate, follow over time and check agreement.</span></a>
-      <a class="tile" href="#lex"><i data-icon="lex"></i><b>Lexicons</b><span>Density of a word list or emotion lexicon category (e.g. NRC fear) by document or by <span class="ex-groups">text type</span>.</span></a>
-      <a class="tile" href="#thes"><i data-icon="thes"></i><b>Similar words</b><span>Words used like a given word (shared collocates), for each group of documents side by side.</span></a>
-      <a class="tile" href="#div"><i data-icon="div"></i><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
-      <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
-      <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata or by ticking documents.</span></a>
-      <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
-      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from documents, web pages or a Sketch Engine export, rename or delete corpora.</span></a>
-      <a class="tile" href="#settings"><i data-icon="gear"></i><b>Settings</b><span>Colours, theme, text size, number format, default options, annotation tools and updates.</span></a>
-      <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
+    <div class="dash-corpus" id="dash-corpus"></div>
+    <div class="tools">
+      <section>
+        <h2>Search</h2>
+        <a class="tool" href="#kwic"><b>Concordance</b><span>Find words, lemmas, phrases or CQL patterns and see them in context.</span></a>
+        <a class="tool" href="#freq"><b>Frequency</b><span>Distribution of a search across <span class="ex-groups">text types</span>, documents or forms, with tests.</span></a>
+        <a class="tool" href="#wl"><b>Word list</b><span>Every word, lemma or tag of the corpus, or its n-grams and skip-grams, with frequency, range, DP and ARF.</span></a>
+        <a class="tool" href="#coll"><b>Collocations</b><span>Words that co-occur with your search: logDice, MI, T-score, log-likelihood.</span></a>
+        <a class="tool" href="#pat"><b>Patterns</b><span>What follows a word (N that, ADJ of n, V to-inf…) and shell-noun patterns (N-cl, N-be-cl, th-N, th-be-N), by group.</span></a>
+        <a class="tool" href="#code"><b>Coding</b><span>Code a random sample of concordance lines on your own dimensions, then cross-tabulate, follow over time and check agreement.</span></a>
+      </section>
+      <section>
+        <h2>Compare</h2>
+        <a class="tool" href="#kw"><b>Keywords</b><span>Compare a subcorpus with another or with a reference list.</span></a>
+        <a class="tool" href="#cmp"><b>Compare groups</b><span>Is a search more frequent in one group of documents (<span class="ex-group">text type</span>) than another? Token-level and text-level tests, pair by pair.</span></a>
+        <a class="tool" href="#ca"><b>Correspondence analysis</b><span>Map words, lemmas or tags against groups of documents, and cluster them.</span></a>
+        <a class="tool" href="#time"><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
+        <a class="tool" href="#div"><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
+        <a class="tool" href="#lex"><b>Lexicons</b><span>Density of a word list or emotion lexicon category (e.g. NRC fear) by document or by <span class="ex-groups">text type</span>.</span></a>
+        <a class="tool" href="#thes"><b>Similar words</b><span>Words used like a given word (shared collocates), for each group of documents side by side.</span></a>
+      </section>
+      <section>
+        <h2>Corpus</h2>
+        <a class="tool" href="#subc"><b>Subcorpora</b><span>Define parts of the corpus by metadata or by ticking documents.</span></a>
+        <a class="tool" href="#dup"><b>Duplicates</b><span>Find identical, near-identical and overlapping documents, and leave copies out.</span></a>
+        <a class="tool" href="#info"><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
+        <a class="tool" href="#corpora"><b>Corpora</b><span>Create a corpus from documents, web pages or a Sketch Engine export, rename or delete corpora.</span></a>
+        <a class="tool" href="#settings"><b>Settings</b><span>Colours, theme, text size, number format, default options, annotation tools and updates.</span></a>
+        <a class="tool" href="#help"><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
+      </section>
     </div>
     <h2 class="section-title">Recent searches</h2>
     <div id="history" class="history"></div>
@@ -112,7 +126,7 @@
             <label class="field-label" for="q-basic">Simple query</label>
             <div class="bigsearch">
               <i data-icon="search"></i>
-              <input id="q-basic" spellcheck="false" placeholder="e.g.  fear   ·   afraid of   ·   terror*">
+              <input id="q-basic" spellcheck="false" placeholder="e.g. fear, afraid of, or terror*">
             </div>
             <p class="hint">Each word matches a word form <i>or</i> a lemma, in any case, as in Sketch Engine: <i>fear</i> also finds <i>fears, feared, fearing</i>. <code>*</code> = any characters, <code>?</code> = one character. A query starting with <code>[</code> is run as CQL. For the exact form only, use Advanced → word.</p>
           </div>
@@ -671,7 +685,7 @@
           <span class="grow"></span>
           <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
         </div>
-        <p class="hint cd-keys">Keys: <kbd>↑</kbd><kbd>↓</kbd> line · <kbd>←</kbd><kbd>→</kbd> or <kbd>Tab</kbd> dimension · <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>Space</kbd> list of categories · <kbd>0</kbd> clear · <kbd>N</kbd> note · <kbd>X</kbd> remove the line from the sample · <kbd>Enter</kbd> wider context. Click a cell to choose its category.</p>
+        <p class="hint cd-keys">Keys: <kbd>↑</kbd><kbd>↓</kbd> line; <kbd>←</kbd><kbd>→</kbd> or <kbd>Tab</kbd> dimension; <kbd>1</kbd>–<kbd>9</kbd> category; <kbd>Space</kbd> list of categories; <kbd>0</kbd> clear; <kbd>N</kbd> note; <kbd>X</kbd> remove the line from the sample; <kbd>Enter</kbd> wider context. Click a cell to choose its category.</p>
         <div class="card table-card"><table class="data cd-lines" id="cd-lines"></table></div>
         <div class="row" id="cd-pager"></div>
       </div>
@@ -705,7 +719,7 @@
       </div>
       <div class="alert" id="rd-mismatch" hidden></div>
       <div id="rd-read">
-        <details class="hint cd-keys rd-keys"><summary>Mouse and keys</summary>Select words with the mouse (or click the first word, then <kbd>Shift</kbd>+click the last) · double-click: the sentence · triple-click: the paragraph · <kbd>[</kbd> and <kbd>]</kbd>: start and end of a passage at the last word clicked · <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd>: one sentence less or more · then <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>Tab</kbd> next dimension · <kbd>H</kbd> highlight · <kbd>N</kbd> note · <kbd>Del</kbd> delete · <kbd>Esc</kbd> cancel · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> previous or next document.</details>
+        <details class="hint cd-keys rd-keys"><summary>Mouse and keys</summary>Select words with the mouse (or click the first word, then <kbd>Shift</kbd>+click the last); double-click: the sentence; triple-click: the paragraph; <kbd>[</kbd> and <kbd>]</kbd>: start and end of a passage at the last word clicked; <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd>: one sentence less or more; then <kbd>1</kbd>–<kbd>9</kbd> category; <kbd>Tab</kbd> next dimension; <kbd>H</kbd> highlight; <kbd>N</kbd> note; <kbd>Del</kbd> delete; <kbd>Esc</kbd> cancel; <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> previous or next document.</details>
         <div class="rd-layout">
           <nav class="card rd-docs" id="rd-docs" aria-label="Documents of the project">
             <input type="search" id="rd-find" class="rd-find" placeholder="Find a document…" aria-label="Find a document by its file name or metadata"
@@ -1206,7 +1220,7 @@
         <h2>About Lexidion Lab</h2>
         <p><b id="st-version">Lexidion Lab</b><br>Copyright © 2026 Aurélien Amet</p>
         <p class="hint">This program comes with ABSOLUTELY NO WARRANTY. It is free software: you can redistribute it and/or modify it under the terms of the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License</a>, version 3 or (at your option) any later version. The user manual is under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons Attribution 4.0</a> licence.</p>
-        <p class="hint"><a href="https://github.com/LinguistCode/lexidion" target="_blank" rel="noopener">Source code</a> · <a href="https://github.com/LinguistCode/lexidion/blob/main/LICENSE.md" target="_blank" rel="noopener">Licence text</a> · <a href="https://github.com/LinguistCode/lexidion/blob/main/docs/windows-app.md#7-what-is-inside" target="_blank" rel="noopener">Third-party components and their licences</a></p>
+        <p class="hint"><a href="https://github.com/LinguistCode/lexidion" target="_blank" rel="noopener">Source code</a>, <a href="https://github.com/LinguistCode/lexidion/blob/main/LICENSE.md" target="_blank" rel="noopener">Licence text</a>, <a href="https://github.com/LinguistCode/lexidion/blob/main/docs/windows-app.md#7-what-is-inside" target="_blank" rel="noopener">Third-party components and their licences</a></p>
       </div>
     </div>
   </section>

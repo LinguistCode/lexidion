@@ -834,7 +834,7 @@ def test_line_details_above_kwic_and_coding_lines(server, browser, scheme):
     page.click("#cd-code details.det-menu > summary")
     page.select_option("#cd-code .det-place", "column")
     page.wait_for_function("() => !document.querySelector('#cd-lines tr.kmeta')")
-    assert page.eval_on_selector_all("#cd-lines thead th", "ths => ths.map(t => t.textContent)")[0] == "# · source"
+    assert page.eval_on_selector_all("#cd-lines thead th", "ths => ths.map(t => t.textContent)")[0] == "# and source"
     page.evaluate("localStorage.removeItem('corpus.details')")
     assert errors == []
     ctx.close()
@@ -1031,7 +1031,7 @@ def test_relative_frequency_base(server, browser):
     page.fill("#q-basic", "fear")
     page.press("#q-basic", "Enter")
     page.wait_for_selector("table.kwic td.node")
-    assert " per million tokens " in page.text_content("#k-hits")
+    assert " per million tokens; " in page.text_content("#k-hits")
 
     # frequency by speaker
     page.evaluate("location.hash = 'freq'")
@@ -1094,7 +1094,7 @@ def test_relative_frequency_base(server, browser):
         assert f"{short} per" in page.text_content("#t-stats")
         long = {100: "per 10,000", 10: "per 100,000"}[div]
         assert f"{long} tokens, per document" in page.text_content("#cmp-plot svg")
-        assert f" {long} tokens " in page.text_content("#k-hits")
+        assert f" {long} tokens; " in page.text_content("#k-hits")
         assert long in page.text_content("#cmp-plot-card .hint")
     assert len(requests) == n_req, "changing the base must not query the server"
 
@@ -1706,7 +1706,7 @@ def test_semantic_tags_in_the_interface(browser, tmp_path):
         page.fill("#q-basic", "fear")
         page.keyboard.press("Enter")
         page.wait_for_selector("table.kwic td.node .tok")
-        assert page.get_attribute("table.kwic td.node .tok", "title").endswith("· E5- Fear/shock")
+        assert page.get_attribute("table.kwic td.node .tok", "title").endswith("/ E5- Fear/shock")
         page.click("[data-menu=view]")
         page.select_option("#show-attr", "word/sem")
         page.wait_for_selector("table.kwic td.node .tok sub")
@@ -2023,7 +2023,7 @@ def test_reading_project(server, browser, scheme):
     s1 = segs()[0]
     assert (s1["s"] - start, s1["e"] - start) == (5, 13)
     assert s1["codes"] == {D[0]["id"]: D[0]["categories"][0]["id"], D[1]["id"]: D[1]["categories"][1]["id"]}
-    assert "Stance: fear · Agent: other" in page.text_content("#rd-list")
+    assert "Stance: fear; Agent: other" in page.text_content("#rd-list")
     # an overlapping passage with [ and ] (keys at the last word clicked), kept with no category
     page.keyboard.press("Escape")
     page.click("#rd-text span[data-i='10']")
@@ -2327,3 +2327,27 @@ def test_settings_page(server, browser):
     assert page.evaluate("[S.view.pageSize, S.view.ctx, document.body.classList.contains('zebra')]") == [50, 10, False]
     ctx.close()
     assert not errors, "\n".join(errors)
+
+
+def test_house_style(server, browser):
+    """The dashboard lists every page of the menu once; no label is set in capitals (names such as
+    logDice keep their case); the corpus text and the headings use the bundled Gentium."""
+    page = browser.new_page(viewport={"width": 1280, "height": 820})
+    page.goto(server + "/#dash")
+    page.wait_for_function("typeof S !== 'undefined' && S.info")
+    page.wait_for_selector("#page-dash.on .tool")
+    pages = lambda sel: page.eval_on_selector_all(sel, "as => as.map(a => a.getAttribute('href'))")
+    menu = [h for h in pages("#sidebar a") if h != "#dash"]
+    assert sorted(pages(".tools .tool")) == sorted(menu + ["#help"])
+    assert page.evaluate("""[...document.querySelectorAll('body *')]
+        .filter(e => getComputedStyle(e).textTransform === 'uppercase').length""") == 0
+    page.evaluate("setQuery({qtype: 'simple', text: 'fear'}); setPage('kwic'); runKwic(1)")
+    page.wait_for_selector("#k-table td.node")
+    page.evaluate("document.fonts.ready")
+    for sel in ("#page-kwic h1", "#k-table td.left", "#k-table td.right", "#k-table td.node"):
+        assert page.eval_on_selector(sel, "e => getComputedStyle(e).fontFamily").startswith('"Gentium Book Plus"')
+    loaded = page.evaluate("[...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replaceAll('\"', '') + f.weight)")
+    assert {"Gentium Book Plus400", "Gentium Book Plus700"} <= set(loaded)
+    # the node column fits the node once the font is there: nothing cut off
+    page.wait_for_function("[...document.querySelectorAll('#k-table td.node > .kx')].every(x => x.scrollWidth <= x.clientWidth + 1)")
+    page.close()

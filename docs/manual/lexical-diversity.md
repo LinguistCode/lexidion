@@ -47,9 +47,9 @@ median, mean (◆), whiskers at 1.5 × IQR, and the pooled group value (▲).
 **Tests.** With more than two groups, Kruskal–Wallis on the per-unit values; for up to 12 groups,
 pairwise Mann–Whitney U with the rank-biserial $r$ and Bonferroni-corrected p
 ([Compare groups](compare-groups.md#text-level) gives the formulas). Above 12 groups (more than 66
-pairs) a card says that the pairs are not shown. Groups that share documents are not tested against each
+pairs) a warning says that the pairs are not shown. Groups that share documents are not tested against each
 other. When the groups are the values
-of a date or number attribute, a card gives Spearman's ρ between that value and MATTR.
+of a date or number attribute, a figure gives Spearman's ρ between that value and MATTR.
 
 **Documents table.** Each document's tokens, types, TTR, Über and MATTR, and its group.
 

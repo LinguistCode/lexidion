@@ -244,7 +244,7 @@ function mgRenderJobs() {
     const node = el("div", { class: `mg-job ${j.status}`, id: `mg-job-${j.id}` },
       el("div", { class: "mg-job-head" }, el("b", {}, j.title),
         el("span", { class: `chip mg-st-${j.status}` }, STATUS[j.status] || j.status),
-        el("span", { class: "dim small" }, [pct !== null && active ? `${pct}%` : "", fmtElapsed(j.elapsed)].filter(Boolean).join(" · ")),
+        el("span", { class: "dim small" }, [pct !== null && active ? `${pct}%` : "", fmtElapsed(j.elapsed)].filter(Boolean).join(", ")),
         el("span", { class: "grow" }), acts),
       bar, stage, log);
     return node;
@@ -470,7 +470,7 @@ function mgFillSettings() {
   const msg = (id, r) => { const o = $(id); o.textContent = r.message; o.classList.toggle("bad", !r.ok && r.message !== "Not set"); o.classList.toggle("good", r.ok); };
   msg("#mg-tt-msg", st.treetagger);
   msg("#mg-ut-msg", st.unitok);
-  $("#mg-version").textContent = `Lexidion Lab ${st.version} · data folder: ${st.data_dir}`;
+  $("#mg-version").textContent = `Lexidion Lab ${st.version}; data folder: ${st.data_dir}`;
   $("#mg-nproc-auto").textContent = `0 = automatic (${st.auto_processes} on this computer)`;
   const pending = st.desktop && s.data_dir && s.data_dir !== st.data_dir;
   $("#mg-data-msg").textContent = (pending ? `In use until the app restarts: ${st.data_dir}. ` : "Changing it takes effect the next time the app starts. ")

@@ -70,14 +70,14 @@ expected (adjusted residual 3.15), and *N to-inf* occurs only with Bush.
 
 ### The test across groups
 
-With **Compare by**, the cards test whether the groups use the lemma in different patterns. The
+With **Compare by**, the figures above the table test whether the groups use the lemma in different patterns. The
 table crosses the groups ($r$ rows) with the patterns shown ($c$ columns; patterns below the minimum
 frequency are left out, all parts of speech together). With $O_{ij}$ the counts, $R_i$, $C_j$ the
 margins and $n$ the total, $E_{ij} = R_i C_j / n$ and
 
 The test needs each use of the lemma in one group only. When the *chosen subcorpora* share documents, the
-group columns are given without the test and without coloured cells, and a card says so. Uses in documents outside the ticked subcorpora are counted in the
-frequencies but left out of the test, and the card **Outside the subcorpora** gives their number.
+group columns are given without the test and without coloured cells, and a warning says so. Uses in documents outside the ticked subcorpora are counted in the
+frequencies but left out of the test, and the figure **Outside the subcorpora** gives their number.
 
 $$\chi^2 = \sum_{i,j}\frac{(O_{ij}-E_{ij})^2}{E_{ij}}, \quad df = (r-1)(c-1), \qquad V = \sqrt{\frac{\chi^2}{n\,(\min(r,c)-1)}}$$
 
@@ -92,7 +92,7 @@ which follows approximately a standard normal distribution under independence.
 The **Monte Carlo p** permutes the pattern labels among the uses 2,000 times (fixed seed 12345, so
 the result is reproducible) and counts the permuted tables whose χ² is at least the observed one:
 $p = (b + 1)/(B + 1)$ ([Phipson & Smyth 2010](references.md#phipson2010)). It is computed when there
-are at most 20,000 uses. When cells expect fewer than 5 uses, a warning card asks you to use it
+are at most 20,000 uses. When cells expect fewer than 5 uses, a warning asks you to use it
 instead of the χ² p. For *decision* by president: χ² = 22.52, df = 11, p = .021, Monte Carlo
 p = .0075, V = 0.61, with 20 of 24 cells expecting fewer than 5.
 

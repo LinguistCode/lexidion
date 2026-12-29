@@ -102,15 +102,15 @@ function renderCa() {
   const [ax, ay] = caAxes();
   const cl = res.clustering;
   const what = CA_ATTRS[res.attr] || res.attr;
-  $("#cor-summary").replaceChildren(el("b", {}, res._ask.subName), ` · ${fmtInt(res.I)} ${what} × ${fmtInt(res.J)} columns · `,
-    el("b", {}, fmtInt(res.n)), ` ${unitLabel(res.unit)} in the table (${fmtNum(100 * res.n / Math.max(1, res.tokens_in_parts), 1)}% of the ${fmtInt(res.tokens_in_parts)} of the columns) · ${res.ms} ms`);
+  $("#cor-summary").replaceChildren(el("b", {}, res._ask.subName), `; ${fmtInt(res.I)} ${what} × ${fmtInt(res.J)} columns; `,
+    el("b", {}, fmtInt(res.n)), ` ${unitLabel(res.unit)} in the table (${fmtNum(100 * res.n / Math.max(1, res.tokens_in_parts), 1)}% of the ${fmtInt(res.tokens_in_parts)} of the columns); ${res.ms} ms`);
   const cards = $("#cor-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   card("Total inertia", `φ² = ${fmtNum(res.total_inertia, 4)}`, "Sum of the eigenvalues = χ² / n: how far the profiles are, on average, from the average profile");
   if (res.chi2 !== null) card("χ² of the table", `${fmtNum(res.chi2, 1)} (n = ${fmtInt(res.n)})`, "Descriptive only: tokens are not independent observations, so no p-value is given (Kilgarriff 2005)");
   card("Rows", `${fmtInt(res.I)} of ${fmtInt(res.candidates)} ${what} with f ≥ ${res.min_freq}`, "The most frequent items that pass the filters are the active rows");
-  if (cl) card(`Clusters of the ${cl.of === "cols" ? "columns" : "rows"}`, `${cl.k}${cl.k === cl.suggested ? " (suggested)" : ` (suggested: ${cl.suggested})`} · ${fmtNum(cl.between_pct, 1)}% of the inertia between clusters`,
+  if (cl) card(`Clusters of the ${cl.of === "cols" ? "columns" : "rows"}`, `${cl.k}${cl.k === cl.suggested ? " (suggested)" : ` (suggested: ${cl.suggested})`}; ${fmtNum(cl.between_pct, 1)}% of the inertia between clusters`,
     `Ward on ${cl.axes === res.K ? "all the axes (χ² distances)" : `the first ${cl.axes} axes`}`);
   if (res.overlap) card("Warning", `Active columns share documents: ${res.overlap_pairs.slice(0, 3).map(p => p.join(" and ")).join("; ")}${res.overlap_pairs.length > 3 ? "…" : ""}. Those documents count in each and pull the columns together, and the table has no χ². To place a column without letting it shape the axes, make it supplementary.`,
     "The table juxtaposes several partitions (Greenacre 2017: ch. 17, stacked tables) instead of being one", true);
@@ -239,7 +239,7 @@ function caMap() {
     const px = X(q.xy[0]), py = Y(q.xy[1]);
     const color = q.cluster ? caCat(q.cluster) : q.kind === "col" ? "var(--primary)" : "var(--node)";
     const title = `${q.p.label}${q.sup ? " (supplementary)" : ""}: (${fmtNum(q.xy[0], 3)}${NUM.locale === "fr-FR" ? " ; " : ", "}${fmtNum(q.xy[1], 3)})` +
-      (q.p.ctr ? ` · ctr ${fmtNum(q.p.ctr[ax], 1)}% / ${fmtNum(q.p.ctr[ay], 1)}%` : "") + ` · quality ${fmtNum(caQuality(q.p, ax, ay), 2)}`;
+      (q.p.ctr ? `; ctr ${fmtNum(q.p.ctr[ax], 1)}% / ${fmtNum(q.p.ctr[ay], 1)}%` : "") + `; quality ${fmtNum(caQuality(q.p, ax, ay), 2)}`;
     const m = q.kind === "col"
       ? svgEl(marks, "rect", { x: px - 5, y: py - 5, width: 10, height: 10, rx: 1.5, fill: q.sup ? "none" : color, stroke: color, "stroke-width": q.sup ? 2 : 1 })
       : svgEl(marks, "circle", { cx: px, cy: py, r: 3.6, fill: q.sup ? "none" : color, stroke: color, "stroke-width": q.sup ? 1.8 : 1 });

@@ -33,7 +33,7 @@ function stApplyDefaults() {
 }
 
 function stNumExample() {
-  $("#st-num-example").textContent = `Shown as: ${fmtInt(12345)} hits · log-likelihood ${fmtNum(1234.56789)} · p = ${fmtP(0.0123456)} · p = ${fmtP(0.0000123)}`;
+  $("#st-num-example").textContent = `Shown as: ${fmtInt(12345)} hits; log-likelihood ${fmtNum(1234.56789)}; p = ${fmtP(0.0123456)}; p = ${fmtP(0.0000123)}`;
 }
 
 function stFill() {

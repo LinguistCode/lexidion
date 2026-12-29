@@ -50,10 +50,10 @@ function renderWl(res, body) {
   WL.res = res; WL.body = body;
   const s = res.summary;
   $("#wl-summary").replaceChildren(
-    el("b", {}, s.subcorpus), ` · ${fmtInt(s.N)} ${unitLabel(s.unit)} in ${fmtInt(s.parts)} documents · `,
+    el("b", {}, s.subcorpus), `; ${fmtInt(s.N)} ${unitLabel(s.unit)} in ${fmtInt(s.parts)} documents; `,
     el("b", {}, fmtInt(s.types)), ` distinct ${wlWhat(s)}`,
     s.n > 1 ? ` (${fmtInt(s.occurrences)} occurrences${s.within_s ? ", within sentences" : ""})` : "",
-    " · ", el("b", {}, fmtInt(res.total)), ` listed (frequency ≥ ${s.min_freq}, range ≥ ${s.min_range})`);
+    "; ", el("b", {}, fmtInt(res.total)), ` listed (frequency ≥ ${s.min_freq}, range ≥ ${s.min_range})`);
   const start = (res.page - 1) * res.page_size;
   res.rows.forEach((r, i) => { r.rank = start + i + 1; });
   const cols = [

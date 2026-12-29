@@ -150,7 +150,7 @@ folders instead and click **Save settings**.
 | pypdf | 7.4.0 | BSD-3-Clause |
 | PyMUSAS | 0.4.2 | Apache-2.0 |
 | PyMUSAS models `en_dual_none_contextual`, `fr_single_upos2usas_contextual` (UCREL) | 0.3.3 | CC BY-NC-SA 4.0 (non-commercial use) |
-| Newsreader, Manrope, Fira Code (fonts) | Google Fonts, 2026-12 | SIL Open Font License 1.1 |
+| Gentium Book Plus, Manrope, Fira Code (fonts) | 6.0.1 (Fontsource); Google Fonts, 2026-12 | SIL Open Font License 1.1 |
 
 Each package's licence file is in its `*.dist-info` folder under
 `python\Lib\site-packages`; Python's is `python\LICENSE.txt`; the PyMUSAS models' is

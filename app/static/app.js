@@ -181,7 +181,7 @@ function renderTable(id, cols, rows, opts = {}) {
         sort();
         draw();
       },
-    }, c.label + (st.sortKey === c.key ? (st.desc ? " ▾" : " ▴") : ""))))));
+    }, (c.head || c.label) + (st.sortKey === c.key ? (st.desc ? " ▾" : " ▴") : ""))))));
     const body = el("tbody");
     for (const r of rows) {
       body.append(el("tr", {}, cols.map(c => {
@@ -285,7 +285,7 @@ function subcTicks(box, empty = "No subcorpora yet.") {
 }
 // documents in more than one of the chosen subcorpora: counted in each group
 const overlapWarn = n => `${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one group: no test is made between groups that share documents, only their frequencies and effect sizes are given`;
-const overlapNote = n => n ? ` · ${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one of the chosen subcorpora and counted in each` : "";
+const overlapNote = n => n ? `; ${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one of the chosen subcorpora and counted in each` : "";
 // unit of observation for text-level statistics: documents, or a level that contains them
 function unitObsOptions(sel) {
   if (!sel) return;
@@ -380,7 +380,7 @@ function syncQtype() {
   }
   $("#q-adv").hidden = cql; $("#q-cql").hidden = !cql;
   $("#opt-case").hidden = cql; $("#opt-default").hidden = !cql; $("#cql-help-link").hidden = !cql;
-  $("#q-adv").placeholder = { simple: "fear*  ·  afraid of", lemma: "be afraid", phrase: "fear itself", word: "terror", character: "fear" }[t] || "";
+  $("#q-adv").placeholder = { simple: "fear*, or afraid of", lemma: "be afraid", phrase: "fear itself", word: "terror", character: "fear" }[t] || "";
   $("#qtype-hint").textContent = HINTS[t];
 }
 
@@ -515,7 +515,7 @@ const KWIC_COLS = [{ key: "n", label: "#", w: "52px", cls: "n" }, { key: "ref", 
 function tokSpan(t, show) {
   const [w, lemma, tag, pos] = t;
   const sem = t.length > 5 ? t[4] : null;     // [word, lemma, tag, pos, (sem,) ws]
-  const s = el("span", { class: "tok", title: `${lemma} · ${tag} · ${pos}` + (sem ? ` · ${sem} ${semLabel(sem)}` : "") }, w);
+  const s = el("span", { class: "tok", title: `${lemma} / ${tag} / ${pos}` + (sem ? ` / ${sem} ${semLabel(sem)}` : "") }, w);
   if (show !== "word") {
     const which = show.split("/")[1];
     s.append(el("sub", {}, which === "lemma" ? lemma : which === "tag" ? tag : which === "sem" ? (sem || "") : pos));
@@ -567,7 +567,7 @@ const nodeMore = l => l.node_more ? el("span", { class: "node-more", title: "The
 function refLabel(meta) {
   const keys = kwicKeys(meta);
   const parts = keys.slice(0, 2).map(k => meta[k]).filter(Boolean);
-  return parts.length ? parts.join(" · ") : meta.file;
+  return parts.length ? parts.join(", ") : meta.file;
 }
 
 // ------------------------------------------------------------------ line details (source of a hit)
@@ -601,7 +601,7 @@ function detParts(l) {
     out.push([a.name, `${a.label}: ${l.meta[a.name]}`]);
   return out;
 }
-const detText = l => detParts(l).map(p => p[1]).join(" · ");
+const detText = l => detParts(l).map(p => p[1]).join(" • ");
 const detTitle = l => [l.doc != null ? `document #${l.doc + 1}` : null, l.dpos != null ? `token ${fmtInt(l.dpos)} of the document` : null,
   ...Object.entries(l.meta || {}).map(([k, x]) => `${attrLabel(k)}: ${x}`)].filter(Boolean).join("\n");
 // the small line above a hit
@@ -700,14 +700,14 @@ function renderKwic(res) {
   if (S.q.qtype !== "cql") chips.append(el("span", { class: "chip", title: "The query as CQL" }, el("span", { class: "k" }, "CQL"), el("code", {}, res.cql)));
   chips.append(...filterChips(() => runKwic(1)));
   if (res.sample) chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "random sample"),
-    `${fmtInt(res.total)} of ${fmtInt(res.all_hits)} · seed ${res.sample.seed}` + (res.sample.per_doc ? ` · ≤ ${res.sample.per_doc} per document` : "")
-      + (res.sample.cochran ? ` · Cochran: ${cochranLabel(res.sample.cochran)}` : ""),
+    `${fmtInt(res.total)} of ${fmtInt(res.all_hits)}; seed ${res.sample.seed}` + (res.sample.per_doc ? `; ≤ ${res.sample.per_doc} per document` : "")
+      + (res.sample.cochran ? `; Cochran: ${cochranLabel(res.sample.cochran)}` : ""),
     el("button", { title: "All lines", onclick: () => { S.sample = null; runKwic(1); } }, "×")));
   if (v.sort !== "none") chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "sorted"),
     v.sort === "random" ? "shuffled" : `${v.sort.replace(/left(\d)/, "$1L").replace(/right(\d)/, "$1R")} by ${v.sortAttr}`,
     el("button", { title: "Corpus order", onclick: () => { S.view.sort = "none"; runKwic(1); } }, "×")));
   $("#k-hits").replaceChildren(res.sample ? el("div", {}, el("b", {}, fmtInt(res.total)), ` lines sampled from ${fmtInt(res.all_hits)} hits`) : el("div", {}, el("b", {}, fmtInt(res.total)), " hits"),
-    el("div", {}, `${fmtRf(res.pm, 2)} ${rfLong()} ${unitLabel()} · ${fmtInt(res.sample ? res.all_docs : res.docs_with_hits)} documents${res.sample ? ` (sample: ${fmtInt(res.docs_with_hits)})` : ""} · ${res.ms} ms`));
+    el("div", {}, `${fmtRf(res.pm, 2)} ${rfLong()} ${unitLabel()}; ${fmtInt(res.sample ? res.all_docs : res.docs_with_hits)} documents${res.sample ? ` (sample: ${fmtInt(res.docs_with_hits)})` : ""}; ${res.ms} ms`));
   $$("#view-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === v.view));
   $("#show-attr").value = v.show; $("#ctx").value = v.ctx; $("#page-size").value = String(v.pageSize);
 
@@ -773,7 +773,7 @@ async function openContext(line, width) {
     if (!res.at_doc_start) p.append("… ");
     res.tokens.forEach((t, i) => {
       const pos = res.offset + i;
-      p.append(el("span", { class: pos >= res.start && pos < res.end ? "hit" : "", title: `${t[1]} · ${t[2]}` }, t[0]));
+      p.append(el("span", { class: pos >= res.start && pos < res.end ? "hit" : "", title: `${t[1]} / ${t[2]}` }, t[0]));
       const ws = t[t.length - 1];
       if (ws === 2) { box.append(p); p = el("p"); } else if (ws === 1) p.append(" ");
     });
@@ -880,7 +880,7 @@ function renderFreq(res, by, attr) {
   S.freqRes = [res, by, attr];
   $("#fr-zero-l").hidden = by !== "doc";
   const sm = res.summary, q = res._ask, ul = unitLabel(q.unit);
-  $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits · ", el("b", {}, fmtRf(sm.pm, 2)), ` ${rfLong()} ${ul} · ${q.subName} (${fmtInt(sm.size)} ${ul})`);
+  $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits; ", el("b", {}, fmtRf(sm.pm, 2)), ` ${rfLong()} ${ul}; ${q.subName} (${fmtInt(sm.size)} ${ul})`);
   const cards = $("#fr-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -895,8 +895,8 @@ function renderFreq(res, by, attr) {
     "Average reduced frequency (Savický & Hlaváčová 2002): the frequency discounted for clustering. Equal to f when the hits are evenly spread through the searched text, close to 1 when they all occur together.");
   const g = res.gof;
   if (g) {
-    card(`χ² (df = ${g.df})`, `${fmtNum(g.chi2, 2)}  ·  p = ${fmtP(g.chi2_p)}`, "Goodness of fit: observed hits per category vs expected hits proportional to category size.");
-    card(`G (df = ${g.df})`, `${fmtNum(g.g, 2)}  ·  p = ${fmtP(g.g_p)}`);
+    card(`χ² (df = ${g.df})`, `${fmtNum(g.chi2, 2)}; p = ${fmtP(g.chi2_p)}`, "Goodness of fit: observed hits per category vs expected hits proportional to category size.");
+    card(`G (df = ${g.df})`, `${fmtNum(g.g, 2)}; p = ${fmtP(g.g_p)}`);
     card("Cohen's w", fmtNum(g.cohen_w, 3), "√(χ²/n). Benchmarks: 0.1 small, 0.3 medium, 0.5 large.");
     if (g.min_expected < 5) card("Warning", `min. expected = ${fmtNum(g.min_expected, 1)} (< 5)`, "", true);
   }
@@ -916,7 +916,7 @@ function renderFreq(res, by, attr) {
   if (by === "doc_attr") {
     cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, attr, r.value === "(none)" ? "" : r.value), sub, keepFilter)) },
-      { key: "value", label: attr },
+      { key: "value", label: attr, head: attrLabel(attr) },   // head: shown on screen; label: the CSV's column name
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
       rfBar,
       { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
@@ -938,7 +938,7 @@ function renderFreq(res, by, attr) {
   } else {
     cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(cql, sub, { node: { attr, value: r.value }, prev: keepFilter })) },
-      { key: "value", label: { lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word", sem: "semantic tag" }[attr] || attr },
+      { key: "value", label: { lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word", sem: "semantic tag" }[attr] || attr, head: cap({ lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word", sem: "semantic tag" }[attr] || attr) },
       ...semCol(attr, "value"),
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
       { key: "pct", label: "% of hits", num: true, fmt: r => bar(r.pct, maxPct) },
@@ -980,10 +980,10 @@ async function runColl() {
     res._ask = q;
     S.collRes = res; S.collBody = body;
     S.ranFor.coll = key;
-    $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${q.subName}${res.docs_searched !== null ? `, only the ${fmtInt(res.docs_searched)} documents that the query searches` : ""} (N = ${fmtInt(res.n)} ${unitLabel(q.unit)}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
+    $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits; ${q.subName}${res.docs_searched !== null ? `, only the ${fmtInt(res.docs_searched)} documents that the query searches` : ""} (N = ${fmtInt(res.n)} ${unitLabel(q.unit)}); range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""}; `,
       el("b", {}, fmtInt(res.rows.length)), " collocates",
-      res.expected === "span" ? ` · span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "",
-      " · ", el("span", { class: "cpn", title: "Collocation parameters notation (Brezina, McEnery & Wattam 2015): statistic ID and name (version a = expected frequency from the node frequency), cut-off, span, minimum frequency of the collocate (C) and of the collocation (NC), filters. Report it with the results." }, "CPN ", el("code", {}, res.cpn)));
+      res.expected === "span" ? `; span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "",
+      "; ", el("span", { class: "cpn", title: "Collocation parameters notation (Brezina, McEnery & Wattam 2015): statistic ID and name (version a = expected frequency from the node frequency), cut-off, span, minimum frequency of the collocate (C) and of the collocation (NC), filters. Report it with the results." }, "CPN ", el("code", {}, res.cpn)));
     const span = res.expected === "span";
     const attr = res.attr;
     const sub = q.sub;
@@ -1301,9 +1301,9 @@ function renderCollGroups() {
   const n = res.groups.length;
   const rows = res.rows.filter(r => filter === "all" || (filter === "key" ? r.key_for : r.shared === n));
   const statName = collStatName(res.sort);
-  $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union) · `,
-    ...res.groups.flatMap((g, i) => [i ? " · " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), ` · ${res.ms} ms`,
-    res.overlap_docs ? ` · ${fmtInt(res.overlap_docs)} documents are in more than one group, so no collocate is tested as key for a group (the group and the others pooled would share co-occurrences)` : "");
+  $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union); `,
+    ...res.groups.flatMap((g, i) => [i ? "; " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), `; ${res.ms} ms`,
+    res.overlap_docs ? `; ${fmtInt(res.overlap_docs)} documents are in more than one group, so no collocate is tested as key for a group (the group and the others pooled would share co-occurrences)` : "");
   const lines = (gi, item) => {
     const b = res._body, g = res.groups[gi];
     const flt = { mode: "pos", attr: res.attr, value: rxEscape(item), left: b.left, right: b.right, prev: res._ask.filter };
@@ -1418,14 +1418,14 @@ function renderCmp(res) {
   // the box plot and the group table show the relative frequencies in the chosen base
   const rfDesc = d => d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, ["n", "outliers"].includes(k) ? v : rf(v)]));
   const groups = res.groups.map(g => ({ ...g, pm: rf(g.pm), desc: rfDesc(g.desc) }));
-  $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), ` · ${res._ask.subName} · ${res.groups.length} groups, ${res.pairs.length} pairs (Bonferroni ×${res.n_pairs}) · ${res.ms} ms`,
-    res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
+  $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), `; ${res._ask.subName}; ${res.groups.length} groups, ${res.pairs.length} pairs (Bonferroni ×${res.n_pairs}); ${res.ms} ms`,
+    res.excluded_small ? `; ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
   const cards = $("#cmp-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   const un = unitsNoun(res.units), uu = res.units?.attr ? res.units.label : "Documents";
   unitsCard(card, res.units, "Text-level tests");
-  if (res.kruskal) card(`Kruskal-Wallis (text level, df = ${res.kruskal.df})`, `H = ${fmtNum(res.kruskal.h, 2)} · p = ${fmtP(res.kruskal.p)} · ε² = ${fmtNum(res.kruskal.epsilon2, 3)}`,
+  if (res.kruskal) card(`Kruskal-Wallis (text level, df = ${res.kruskal.df})`, `H = ${fmtNum(res.kruskal.h, 2)}; p = ${fmtP(res.kruskal.p)}; ε² = ${fmtNum(res.kruskal.epsilon2, 3)}`,
     `Do the groups differ in frequency per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
   if (res.overlap_docs) card("Warning", overlapWarn(res.overlap_docs), "The tests assume independent samples. Tests of the other pairs are not affected.", true);
   $("#cmp-plot-card").hidden = false;
@@ -1538,9 +1538,9 @@ function renderDiv() {
   const mname = metric === "mattr" ? `MATTR (w = ${res.window})` : "Über index";
   const ul = DV_UNIT[res.unit] || res.unit;
   const typeName = { lc: "word forms", word: "case-sensitive forms", lemma: "lemmas" }[res.attr];
-  $("#dv-summary").replaceChildren(`${res._ask.subName} · ${fmtInt(res.overall.docs)} documents · ${fmtInt(res.overall.tokens)} ${ul} · types = ${typeName} · ${res.ms} ms`,
-    res.short_docs ? ` · ${fmtInt(res.short_docs)} documents shorter than the window have no MATTR` : "",
-    res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
+  $("#dv-summary").replaceChildren(`${res._ask.subName}; ${fmtInt(res.overall.docs)} documents; ${fmtInt(res.overall.tokens)} ${ul}; types = ${typeName}; ${res.ms} ms`,
+    res.short_docs ? `; ${fmtInt(res.short_docs)} documents shorter than the window have no MATTR` : "",
+    res.excluded_small ? `; ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
   const cards = $("#dv-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -1548,9 +1548,9 @@ function renderDiv() {
   const un = unitsNoun(res.units);
   unitsCard(card, res.units, "The tests");
   if (res.overlap_docs) card("Warning", overlapWarn(res.overlap_docs), "The tests assume independent samples. Tests of the other pairs are not affected.", true);
-  if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)} · p = ${fmtP(T.kruskal.p)} · ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
+  if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)}; p = ${fmtP(T.kruskal.p)}; ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
     `Do the groups differ in lexical diversity per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
-  if (res.trend?.mattr) card(`Trend: Spearman ρ, ${attrLabel(res.trend.attr)} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
+  if (res.trend?.mattr) card(`Trend: Spearman ρ, ${attrLabel(res.trend.attr)} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)}; p = ${fmtP(res.trend.mattr.p)}; n = ${fmtInt(res.trend.mattr.n)}`,
     `Rank correlation between each ${un}'s ${attrLabel(res.trend.attr)} and its MATTR`);
   const rows = res.groups.length ? [...res.groups, res.overall] : [res.overall];
   renderTable("dv-groups", [
@@ -1757,8 +1757,8 @@ function renderTime(res) {
   const rows = res.rows.map(r => ({ ...r, pm: rf(r.pm), ci_lo: rf(r.ci_lo), ci_hi: rf(r.ci_hi), lowess: rf(r.lowess) }));
   const d1 = rfDec(1), d2 = rfDec(2);
   const ta = attrOf(res.time_attr);
-  $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), ` · ${res._ask.subName} · ${res.rows.length} periods by ${attrLabel(res.time_attr)}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`,
-    res.excluded_no_time ? ` · ${fmtInt(res.excluded_no_time)} documents without a valid ${attrLabel(res.time_attr)} left out` : "");
+  $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), `; ${res._ask.subName}; ${res.rows.length} periods by ${attrLabel(res.time_attr)}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`,
+    res.excluded_no_time ? `; ${fmtInt(res.excluded_no_time)} documents without a valid ${attrLabel(res.time_attr)} left out` : "");
   const cards = $("#t-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -1767,13 +1767,13 @@ function renderTime(res) {
   unitsCard(card, res.units, "Bootstrap CIs and Spearman's ρ");
   const unitT = (ta?.type === "date") ? "year" : attrLabel(res.time_attr);
   if (tr) {
-    card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
+    card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)}; p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
     card("Theil-Sen slope", `${fmtRf(tr.slope, 2)} ${rfShort()} per ${unitT} ${ivl(fmtRf(tr.slope_lo, 2), fmtRf(tr.slope_hi, 2))}`, `Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval; in ${rfLong()} ${ul} per ${unitT}.`);
   }
   const sp = res.spearman_docs;
-  if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its relative frequency (ranks: the same whatever the base).`);
+  if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)}; p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its relative frequency (ranks: the same whatever the base).`);
   const peaks = rows.filter(r => r.status === "peak").map(r => r.label), troughs = rows.filter(r => r.status === "trough").map(r => r.label);
-  if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"} · ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
+  if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"}; ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
     `Periods whose 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 ${un} units are not classified.`);
   $("#t-chart-card").hidden = false;
   $("#t-chart").replaceChildren(timeChart(rows, { yLabel: `${rfLong()} ${ul}`,
@@ -1815,7 +1815,7 @@ async function runUfa() {
 }
 function renderUfa(res) {
   const used = res.periods.filter(p => p.enough).length;
-  $("#u-summary").replaceChildren(el("code", {}, res.cql), ` · ${res._ask.subName} · ${used} of ${res.periods.length} periods have at least ${res.min_node} hits · top ${res.top_n} ${res.attr === "lemma" ? "lemmas" : "forms"} by ${res.stat} · ${res.ms} ms`);
+  $("#u-summary").replaceChildren(el("code", {}, res.cql), `; ${res._ask.subName}; ${used} of ${res.periods.length} periods have at least ${res.min_node} hits; top ${res.top_n} ${res.attr === "lemma" ? "lemmas" : "forms"} by ${res.stat}; ${res.ms} ms`);
   const rows = res.change.filter(Boolean).map(c => ({ ...c, label: `${c.from}→${c.to}`, y: c.change }));
   $("#u-chart-card").hidden = !rows.length;
   if (rows.length) $("#u-chart").replaceChildren(timeChart(rows.map(r => ({ ...r, key: r.key, label: r.to })), { yKey: "change", lo: "_", hi: "_", fit: "lowess", yLabel: "change (1 − overlap)", status: false, yMax: 1,
@@ -1883,7 +1883,7 @@ function renderKw(res, body) {
   const ul = res.basis === "texts" ? "documents"
     : res.n > 1 ? `${res.skip ? res.skip + "-skip-" : ""}${res.n}-gram occurrences` : unitLabel(body.unit);
   $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
-    el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
+    el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}); `, el("b", {}, fmtInt(res.n_significant)),
     body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "",
     ...[kwShared(res), res.ref_note].filter(Boolean).map(t => el("div", { class: "hint" }, t)));
   const attr = res.attr;
@@ -2017,7 +2017,7 @@ async function loadInfo() {
   catch (e) { if (gen === S.gen) { S.info = null; showError(e.message); } return; }
   document.title = I.name;
   const ex = I.excluded || { docs: 0, tokens: 0 };
-  $("#corpus-size").textContent = `${fmtInt(I.tokens - ex.tokens)} tokens` + (ex.docs ? ` · ${fmtInt(ex.docs)} docs excluded` : "");
+  $("#corpus-size").textContent = `${fmtInt(I.tokens - ex.tokens)} tokens` + (ex.docs ? `; ${fmtInt(ex.docs)} docs excluded` : "");
   refreshSubcLists();
   await semSetup();
   if (gen !== S.gen) return;
@@ -2177,7 +2177,7 @@ function exportCard() {
   return card;
 }
 
-// examples in the dashboard tiles, from the corpus's own attributes
+// examples in the dashboard index, from the corpus's own attributes
 function fillExamples() {
   const g = groupAttrs().map(a => a.label.toLowerCase());
   const t = (S.info?.time_attrs || []).map(attrLabel).map(x => x.toLowerCase());

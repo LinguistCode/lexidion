@@ -26,7 +26,7 @@ right shows **New subcorpus**:
 
 1. Type a **Name** (unique in the corpus, case ignored).
 2. Choose **Text types** or **Documents** and make the selection (see the next sections).
-3. Read its size under the selection: *Selection: 20 documents · 71,199 tokens · 32% of the
+3. Read its size under the selection: *Selection: 20 documents; 71,199 tokens; 32% of the
    corpus*. It is updated as you tick, and it is the size of what will be saved.
 4. Click **Create subcorpus**. The message under the editor offers **Use it now**, which selects
    the new subcorpus in the top bar.

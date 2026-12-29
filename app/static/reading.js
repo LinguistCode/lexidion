@@ -53,7 +53,7 @@ async function rdOpen(P, keep) {
 }
 function rdInfo() {
   const P = RD.proj, d = rdData();
-  $("#rd-info").replaceChildren(`${rdSelectionNote(P)} · ${fmtInt(d.segments.length)} passages`);
+  $("#rd-info").replaceChildren(`${rdSelectionNote(P)}; ${fmtInt(d.segments.length)} passages`);
   const done = d.done.length, n = P.documents.length;
   $("#rd-bar").style.width = `${(100 * done / Math.max(1, n)).toFixed(1)}%`;
   $("#rd-prog").textContent = `${fmtInt(done)} / ${fmtInt(n)} documents read`;
@@ -99,7 +99,7 @@ async function rdLoadDoc(k) {
   Object.assign(RD, { sel: null, caret: null, mark: null, active: null, paint: [] });
   const D = RD.doc;
   $("#rd-title").textContent = `${k + 1}. ${refLabel(D.meta)}`;
-  $("#rd-meta").textContent = Object.entries(D.meta).filter(([key]) => key !== "file").map(([key, v]) => `${attrLabel(key)}: ${v}`).join(" · ") + ` · ${fmtInt(D.tokens.length)} tokens · ${D.meta.file}`;
+  $("#rd-meta").textContent = Object.entries(D.meta).filter(([key]) => key !== "file").map(([key, v]) => `${attrLabel(key)}: ${v}`).join("; ") + `; ${fmtInt(D.tokens.length)} tokens; ${D.meta.file}`;
   $("#rd-done").checked = D.done;
   $("#rd-prev").disabled = k === 0;
   $("#rd-next").disabled = k >= P.documents.length - 1;
@@ -197,7 +197,7 @@ function rdExcerpt(text, n = 10) {
   return w.length <= 2 * n ? text : `${w.slice(0, n).join(" ")} … ${w.slice(-Math.ceil(n / 2)).join(" ")}`;
 }
 function rdCodesText(x) {
-  return RD.proj.dimensions.map(d => { const c = d.categories.find(cat => cat.id === x.codes?.[d.id]); return c ? `${d.name}: ${c.name}` : null; }).filter(Boolean).join(" · ");
+  return RD.proj.dimensions.map(d => { const c = d.categories.find(cat => cat.id === x.codes?.[d.id]); return c ? `${d.name}: ${c.name}` : null; }).filter(Boolean).join("; ");
 }
 function rdSelText() {
   const D = RD.doc;
@@ -273,7 +273,7 @@ function rdList() {
       return el("span", { class: "rd-sw" + (ci < 0 ? " none" : ""), style: ci < 0 ? "" : `background:${CAT_COLORS[ci % CAT_COLORS.length]}`, title: d.name });
     })),
     el("span", { class: "rd-item-text" }, el("span", { class: "rd-item-codes" }, rdIsHl(x) ? "highlight" : (rdCodesText(x) || "no category yet")), rdExcerpt(x.text, 6),
-      x.note ? el("span", { class: "rd-item-note" }, " · " + x.note) : ""))) : [el("p", { class: "hint" }, "None yet.")]));
+      x.note ? el("span", { class: "rd-item-note" }, ` (${x.note})`) : ""))) : [el("p", { class: "hint" }, "None yet.")]));
 }
 
 // ------------------------------------------------------------------ changes (saved at once)
@@ -494,9 +494,9 @@ async function rdRunAnalysis() {
     const head = el("tr", {}, el("th", {}, attrLabel(r.attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Words"),
       ...r.categories.map(c => el("th", { class: "num", title: "Passages per 1,000 words, all the group's documents pooled; below: mean and median of the documents' rates" }, c)));
     const rows = G.map(g => el("tr", {}, el("td", {}, el("b", {}, g.label)), el("td", { class: "num" }, fmtInt(g.docs)), el("td", { class: "num" }, fmtInt(g.words)),
-      ...g.categories.map(c => el("td", { class: "num", title: `${fmtInt(c.n)} passages` }, rdNum(c.per_1000), el("div", { class: "hint" }, c.desc ? `mean ${rdNum(c.desc.mean)} · median ${rdNum(c.desc.median)}` : "")))));
+      ...g.categories.map(c => el("td", { class: "num", title: `${fmtInt(c.n)} passages` }, rdNum(c.per_1000), el("div", { class: "hint" }, c.desc ? `mean ${rdNum(c.desc.mean)}; median ${rdNum(c.desc.median)}` : "")))));
     const test = el("tr", { class: "grp-row" }, el("td", { colspan: 3 }, "Kruskal-Wallis on the documents' rates"),
-      ...r.tests.map(t => el("td", { class: "num" }, t ? `H = ${fmtNum(t.h, 2)} · p = ${fmtP(t.p)} · Bonf. ${fmtP(t.p_adj ?? t.p)} · ε² = ${fmtNum(t.epsilon2, 3)}` : "–")));
+      ...r.tests.map(t => el("td", { class: "num" }, t ? `H = ${fmtNum(t.h, 2)}; p = ${fmtP(t.p)}; Bonf. ${fmtP(t.p_adj ?? t.p)}; ε² = ${fmtNum(t.epsilon2, 3)}` : "–")));
     $("#ra-out").replaceChildren(el("div", { class: "card table-card" }, el("table", { class: "data" }, el("thead", {}, head), el("tbody", {}, ...rows, test))));
     $("#ra-notes").replaceChildren(el("p", {}, `Each document is one observation: its rate is its number of passages of the category per 1,000 words. The Kruskal-Wallis test (Kruskal & Wallis 1952) compares the groups on these rates, one test per category, with a Bonferroni correction over the ${r.categories.length} categories; ε² is its effect size (Tomczak & Tomczak 2014). The pooled rate is given for reading, not tested: it weighs long documents more.`));
   } else {

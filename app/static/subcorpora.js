@@ -70,8 +70,8 @@ function renderSubcTable() {
           : el("button", { type: "button", class: "btn small sc-use", title: "Select it in the top bar: searches and analyses use it",
               onclick: ev => { ev.stopPropagation(); setSubc(r.id); } }, "Use"),
         el("div", { class: "sc-def" }, r.description,
-          r.missing_docs ? el("span", { class: "bad" }, ` · ${fmtInt(r.missing_docs)} no longer in the corpus`) : "",
-          r.excluded_docs ? ` · ${fmtInt(r.excluded_docs)} excluded` : "")) },
+          r.missing_docs ? el("span", { class: "bad" }, `; ${fmtInt(r.missing_docs)} no longer in the corpus`) : "",
+          r.excluded_docs ? `; ${fmtInt(r.excluded_docs)} excluded` : "")) },
     { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs), title: "Documents" },
     { key: "tokens", label: "Tokens", num: true, title: "Tokens of the subcorpus, and their share of the corpus",
       fmt: r => el("div", {}, fmtInt(r.tokens), el("div", { class: "sc-def" }, pctOf(r.tokens, total))) },
@@ -181,7 +181,7 @@ function scBuildFields(sc) {
   scKept(sc);
   for (const a of docAttrs()) {
     const f = el("div", { class: "field", "data-attr": a.name, "data-type": a.type }, el("div", { class: "name" }, a.label,
-      el("span", { class: "sc-type" }, a.type === "date" ? ` · date${a.precision && a.precision !== "year" ? " (to the " + a.precision + ")" : ""}` : a.type === "number" ? " · number" : "")));
+      el("span", { class: "sc-type" }, a.type === "date" ? ` (date${a.precision && a.precision !== "year" ? ", to the " + a.precision : ""})` : a.type === "number" ? " (number)" : "")));
     const ranged = a.type === "number" || a.type === "date";
     if (ranged) {
       const r = scBounds(sc, a);
@@ -287,10 +287,10 @@ function scDefinition() {
 
 // live size of the selection
 function scSizeLine(r) {
-  const parts = [el("b", {}, `${fmtInt(r.docs)} document${r.docs === 1 ? "" : "s"}`), " · ", el("b", {}, fmtInt(r.tokens)), " tokens",
-    ` · ${pctOf(r.tokens, r.corpus.tokens)} of the corpus`];
-  if (r.excluded_docs) parts.push(el("span", { class: "hint" }, ` · ${fmtInt(r.excluded_docs)} excluded on the Duplicates page, left out`));
-  if (r.missing_docs) parts.push(el("span", { class: "hint bad" }, ` · ${fmtInt(r.missing_docs)} no longer in the corpus`));
+  const parts = [el("b", {}, `${fmtInt(r.docs)} document${r.docs === 1 ? "" : "s"}`), "; ", el("b", {}, fmtInt(r.tokens)), " tokens",
+    `; ${pctOf(r.tokens, r.corpus.tokens)} of the corpus`];
+  if (r.excluded_docs) parts.push(el("span", { class: "hint" }, `; ${fmtInt(r.excluded_docs)} excluded on the Duplicates page, left out`));
+  if (r.missing_docs) parts.push(el("span", { class: "hint bad" }, `; ${fmtInt(r.missing_docs)} no longer in the corpus`));
   return parts;
 }
 function scPreview(ev) {
@@ -349,7 +349,7 @@ function scRenderDocs() {
   const rows = scFilteredDocs();
   const keys = kwicKeys(null).slice(0, 2);
   const tickable = rows.filter(d => !d.excluded);
-  $("#sc-doc-shown").textContent = `${fmtInt(rows.length)} of ${fmtInt(SC.docs.length)} documents shown · ${fmtInt(SC.ticked.size)} ticked`;
+  $("#sc-doc-shown").textContent = `${fmtInt(rows.length)} of ${fmtInt(SC.docs.length)} documents shown; ${fmtInt(SC.ticked.size)} ticked`;
   $("#sc-doc-all").disabled = !tickable.length; $("#sc-doc-none").disabled = !tickable.length;
   const body = el("tbody");
   for (const d of rows.slice(0, SC.shown)) {
@@ -370,7 +370,7 @@ function scRenderDocs() {
 }
 function scDocsCount() {
   const rows = scFilteredDocs();
-  $("#sc-doc-shown").textContent = `${fmtInt(rows.length)} of ${fmtInt(SC.docs.length)} documents shown · ${fmtInt(SC.ticked.size)} ticked`;
+  $("#sc-doc-shown").textContent = `${fmtInt(rows.length)} of ${fmtInt(SC.docs.length)} documents shown; ${fmtInt(SC.ticked.size)} ticked`;
 }
 
 // ------------------------------------------------------------------ from a concordance

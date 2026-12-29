@@ -58,7 +58,7 @@ as a header and skipped.
 The summary line gives the number of words in the category, how many occur in the (sub)corpus, the
 hits, their relative frequency, and the number of documents with hits.
 
-**Cards.** **Share of the 5 most frequent words**: the proportion of the hits made by the five most
+**Figures.** **Share of the 5 most frequent words**: the proportion of the hits made by the five most
 frequent words of the category, flagged when it exceeds 50%: the category then mostly measures
 those few words. **Excluded words** counts the words you excluded.
 
@@ -93,6 +93,6 @@ the unit of the top bar.
 - **NRC associations are out of context.** They were collected by crowdsourcing for words in
   isolation; their validity for a given corpus, genre or period must be checked
   ([Mohammad & Turney 2013](references.md#mohammad2013)).
-- **A few words can dominate** a category (see the card): report which words make up the hits.
+- **A few words can dominate** a category (see this figure): report which words make up the hits.
 - **The groups table is descriptive.** For a test of a difference between groups, use
   **Compare groups**.

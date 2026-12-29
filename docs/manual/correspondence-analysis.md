@@ -53,7 +53,7 @@ a few dimensions. It is descriptive: it shows structure, it does not test it.
 
 ## Reading the results
 
-**Cards.** The total inertia $\phi^2 = \chi^2/n$ measures how far the column profiles are, on
+**Figures.** The total inertia $\phi^2 = \chi^2/n$ measures how far the column profiles are, on
 average, from the average profile: 0 means that every column has the same distribution of the
 rows. The χ² of the table is given as a descriptive figure only, without a p-value: its test
 assumes independent observations, which the tokens of a text are not
@@ -129,7 +129,7 @@ top of the tree: its leaves are groups of rows, with their number and most frequ
 of the rows and the CSV give the cluster of each row. The computation keeps the nearest neighbour of each point to
 avoid searching all the distances at each merge ([Müllner 2011](references.md#mullner2011)); it is exact.
 
-The dashed line cuts the tree into the chosen number of clusters $k$; the card gives the share of
+The dashed line cuts the tree into the chosen number of clusters $k$; the figure **Clusters of the rows** gives the share of
 the inertia that lies between the clusters, $1 - W(k)/W(1)$, where $W(k)$ is the within-cluster
 inertia with $k$ clusters. The **suggested number** is the one of FactoMineR's HCPC
 ([Husson, Josse & Pagès 2010](references.md#husson2010)): the $k$ between 3 and

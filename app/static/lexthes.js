@@ -78,8 +78,8 @@ async function runLex() {
 }
 function renderLex() {
   const r = LX.res;
-  $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon} · ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${r._ask.subName} · `,
-    el("b", {}, fmtInt(r.total)), ` hits · ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms${overlapNote(r.overlap_docs)}`);
+  $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon}, ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${r._ask.subName}; `,
+    el("b", {}, fmtInt(r.total)), ` hits; ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)}; in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents; ${r.ms} ms${overlapNote(r.overlap_docs)}`);
   $("#lx-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#lx-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   if (r.top5_share !== null) card("Share of the 5 most frequent words", `${fmtNum(100 * r.top5_share, 1)}%`, "When a few words make most of the hits, the category mostly measures those words", r.top5_share > 0.5);
@@ -195,15 +195,15 @@ async function runThes(lemma) {
 function renderThes() {
   const r = LX.thes, G = r.groups;
   const first = G.find(g => g.target);
-  $("#th-summary").replaceChildren(first ? el("span", {}, el("b", {}, `${first.target} (${first.target_pos})`), ` · window ±${r.window} content words · min. frequency ${r.min_freq} · ${r.ms} ms${overlapNote(r.overlap_docs)}`) : "");
+  $("#th-summary").replaceChildren(first ? el("span", {}, el("b", {}, `${first.target} (${first.target_pos})`), `; window ±${r.window} content words; min. frequency ${r.min_freq}; ${r.ms} ms${overlapNote(r.overlap_docs)}`) : "");
   const counts = {};
   G.forEach(g => (g.rows || []).forEach(x => { const k = x.word + "|" + x.pos; counts[k] = (counts[k] || 0) + 1; }));
   $("#th-out").replaceChildren(...G.map(g => {
     const maxs = Math.max(1e-9, ...(g.rows || []).map(x => x.sim));
     return el("div", { class: "card th-col" },
       el("div", { class: "th-head" }, el("h3", {}, g.label), g.missing ? el("p", { class: "hint" }, `${r.lemma} is under the minimum frequency here.`)
-        : el("p", { class: "hint" }, `${g.target} ${g.target_pos}: ${fmtInt(g.target_freq)} × in ${fmtInt(g.n_tok)} content words · top contexts: ${(g.top_contexts || []).slice(0, 6).join(", ")}`)),
-      el("table", { class: "data th-table" }, el("tbody", {}, (g.rows || []).map((x, i) => el("tr", { title: `shared collocates: ${x.shared.join(", ")} · frequency ${fmtInt(x.freq)}` },
+        : el("p", { class: "hint" }, `${g.target} ${g.target_pos}: ${fmtInt(g.target_freq)} × in ${fmtInt(g.n_tok)} content words; top contexts: ${(g.top_contexts || []).slice(0, 6).join(", ")}`)),
+      el("table", { class: "data th-table" }, el("tbody", {}, (g.rows || []).map((x, i) => el("tr", { title: `shared collocates: ${x.shared.join(", ")}; frequency ${fmtInt(x.freq)}` },
         el("td", { class: "num n" }, String(i + 1)),
         el("td", {}, el("a", { href: "#", class: G.length > 1 && counts[x.word + "|" + x.pos] === 1 ? "only" : "", onclick: ev => { ev.preventDefault(); $("#th-pos").value = x.pos; runThes(x.word); } }, x.word), el("span", { class: "posl" }, " " + x.pos)),
         el("td", { class: "num" }, el("span", { class: "bar", style: `width:${Math.round(60 * x.sim / maxs)}px` }), " ", fmtNum(x.sim, 3)),

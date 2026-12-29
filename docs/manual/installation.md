@@ -121,7 +121,7 @@ asked for, and to fetch the web pages you ask it to import ([From web pages](cor
 | pypdf (text of PDF documents) | 7.4.0 | BSD-3-Clause |
 | PyMUSAS (semantic tagger; [Moore et al. 2026](references.md#moore2026)) | 0.4.2 | Apache-2.0 |
 | `en_dual_none_contextual`, `fr_single_upos2usas_contextual` (PyMUSAS models, UCREL) | 0.3.3 | CC BY-NC-SA 4.0 |
-| Newsreader, Manrope, Fira Code (fonts) | 2026-12 | SIL Open Font License 1.1 |
+| Gentium Book Plus, Manrope, Fira Code (fonts) | 2026-12 | SIL Open Font License 1.1 |
 
 Each package's licence file is in its `*.dist-info` folder under `python\Lib\site-packages` in the
 installation folder; Python's is `python\LICENSE.txt`; the PyMUSAS models' is
