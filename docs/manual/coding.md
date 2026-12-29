@@ -182,8 +182,8 @@ cells expect fewer than 5 lines.
 
 ### Over time
 
-The categories of a dimension across periods of a date or number attribute (**Bins of** 1 to 50
-years or units), with the same table and tests, and for each category the Cochran–Armitage test for
+The categories of a dimension across periods of a date or number attribute (**Bins of** 1 to 100
+years or units, or less than 1 for numbers with decimals), with the same table and tests, and for each category the Cochran–Armitage test for
 a linear trend in its proportion ([Cochran 1954](references.md#cochran1954);
 [Armitage 1955](references.md#armitage1955)), Bonferroni-corrected over the categories. With $k_t$
 lines of the category among $n_t$ lines in period $t$ of score $s_t$ (its start), $N = \sum n_t$ and

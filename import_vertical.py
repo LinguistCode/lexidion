@@ -26,6 +26,7 @@ from pathlib import Path
 from annotation.index_writer import IndexBuilder
 from annotation.metadata import load_metadata_csv, match_report, print_match_report
 from annotation.tagsets import TAGSETS
+from annotation.textio import LABELS, file_encoding
 from annotation.vertical import VerticalReader, language_of, parse_columns, sniff
 
 VERT_SUFFIXES = {".vert", ".vrt", ".vertical", ".txt", ".tsv"}
@@ -54,8 +55,8 @@ def parse_args(argv=None):
                                                   "document's filename or id attribute)")
     p.add_argument("--folder-attr", help="attribute names for the folder levels of each document's filename, "
                                          "comma-separated (e.g. author,work)")
-    p.add_argument("--doc-struct", help="structure that is the document, e.g. chapter (default: doc; a nested "
-                                        "archive_file wins). It inherits the attributes of the enclosing "
+    p.add_argument("--doc-struct", help="structure that is the document, e.g. chapter (default: doc, or text "
+                                        "without any doc; a nested archive_file wins). It inherits the attributes of the enclosing "
                                         "structures.")
     p.add_argument("--no-filename-dates", action="store_true",
                    help="do not read dates or years in the documents' file names")
@@ -93,6 +94,15 @@ def main(argv=None):
         top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:15]
         sys.exit(f"Could not recognise the tagset (most frequent tags: {' '.join(top)}). "
                  f"Give it with --tagset ({', '.join(TAGSETS)}).")
+    if a.doc_struct is None and sn["doc_struct"]:
+        a.doc_struct = sn["doc_struct"]
+        print(f"No <doc> in the file: each <{a.doc_struct}> is a document")
+    elif a.doc_struct is None and sn["structs"]:
+        print("warning: no <doc> or <text> in the file: each file is one document. If one of its structures is "
+              f"the document, name it with --doc-struct (found: {', '.join(sn['structs'])})", file=sys.stderr)
+    for p in paths:
+        if (enc := file_encoding(p)) != "utf-8":
+            print(f"warning: {p.name} is not UTF-8: read as {LABELS[enc]}", file=sys.stderr)
     print(f"Columns: {', '.join(columns)}; tagset: {tagset or '-'}"
           + ("; XML entities decoded" if a.unescape else ""))
 

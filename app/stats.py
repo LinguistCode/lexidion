@@ -628,18 +628,21 @@ def uber(n, v):
     return np.where((n > 1) & (v < n) & (v > 0), u, np.nan)
 
 
-def pairwise_mw(groups):
-    """Mann-Whitney U with rank-biserial r for every pair of groups (label, values), Bonferroni."""
+def pairwise_mw(groups, clash=()):
+    """Mann-Whitney U with rank-biserial r for every pair of groups (label, values), Bonferroni.
+    clash: pairs (i, j) of groups that share documents: effect sizes only, no test."""
     pairs = []
     for i in range(len(groups)):
         for j in range(i + 1, len(groups)):
             (la, a), (lb, b) = groups[i], groups[j]
             if len(a) and len(b):
                 r = text_level_pair(a, b)
+                if (la, lb) in clash:
+                    r.update(mw_u=None, mw_p=None)
                 pairs.append({"a": la, "b": lb, "median_a": float(np.median(a)), "median_b": float(np.median(b)),
                               "mw_u": r.get("mw_u"), "mw_p": r.get("mw_p"), "r_rb": r.get("r_rb"),
                               "cohen_d": r.get("cohen_d")})
-    m = max(1, len(pairs))
+    m = max(1, sum(r["mw_p"] is not None for r in pairs))
     for r in pairs:
         r["mw_p_adj"] = None if r["mw_p"] is None else min(1.0, r["mw_p"] * m)
     return pairs

@@ -12,19 +12,12 @@ import csv
 import math
 import re
 
+from annotation.textio import decode
+
 FREQ_NAMES = {"freq", "freq.", "frequency", "raw frequency", "absolute frequency", "raw freq", "count", "occurrences"}
 ITEM_NAMES = {"item", "word", "lemma", "term", "type", "form", "token", "word form"}
 TOTAL_NAMES = ("#total", "total:", "#size")
 THOUSANDS = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?")
-
-
-def decode(raw: bytes) -> str:
-    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return raw.decode("utf-16", errors="replace")
-    try:
-        return raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return raw.decode("cp1252", errors="replace")
 
 
 def _count(s: str):
@@ -44,8 +37,8 @@ def parse(raw: bytes) -> dict:
     frequency (header and comments not counted)}."""
     items, total, skipped = [], None, 0
     item_col, freq_col = 0, None
-    seen = False                          # a line that is not a comment was read (the header is the first one)
-    for line in decode(raw).splitlines():
+    seen = False                          # the header or an item was read (notes may come before)
+    for line in decode(raw)[0].splitlines():
         if not line.strip():
             continue
         if "\t" in line:
@@ -68,7 +61,6 @@ def parse(raw: bytes) -> dict:
         item = parts[item_col] if item_col < len(parts) else ""
         if freq is None or not item:
             skipped += not line.startswith("#") and seen
-            seen = seen or not line.startswith("#")
             continue
         seen = True
         items.append((item, freq))

@@ -66,7 +66,8 @@ the application refuses rather than silently leave out the documents that have o
 
 - **Dates** by year, quarter or month (quarters and months only when every document has a month),
   and years grouped in bins of 1 to 100 years.
-- **Numbers** in bins of 1 to 100 units.
+- **Numbers** in bins of 1 to 100 units, or of less than 1 when the values have decimals. A bin such as
+  `[0.2, 0.3)` contains 0.2 but not 0.3.
 
 Bins start at multiples of their size: 10-year bins are 1850–1859, 1860–1869… An attribute can
 have its own origin (`bin_origin` in `schema.json`): the demo corpus sets 2001, so that 4-year bins

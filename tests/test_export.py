@@ -100,7 +100,7 @@ def test_vertical_round_trip(corpus, tmp_path):
     assert np.array_equal(back.sent, corpus.sent)
     assert np.array_equal(back.ws, expected_ws(corpus))
     assert json.loads((out / "meta.json").read_text())["spacing"] == "glue"
-    names = {"1st key": "_1st_key", "naïve": "na_ve"}       # metadata keys made XML names
+    names = {"1st key": "_1st_key", }       # metadata keys made XML names
     for n, (d0, d1) in enumerate(zip(corpus.docs, back.docs)):
         assert d1 == {"id": f"d{n + 1}", **{names.get(k, k): str(v) for k, v in d0.items()}}
     # the text rebuilt from the imported index: the original's, a line break inside a sentence
@@ -137,7 +137,7 @@ def test_vertical_shape(corpus):
     assert "AT&amp;T\tNNP\tAT&amp;T\tPROPN" in tok and "a&lt;b\tNN\ta&lt;b\tNOUN" in tok
     assert '"\t``\t"\tPUNCT' in tok                           # quotes need no escaping in text
     assert 'title="Say &quot;hi&quot; &amp; &lt;bye&gt;"' in v
-    assert '_1st_key="x"' in v and 'na_ve="é"' in v
+    assert '_1st_key="x"' in v and 'naïve="é"' in v
     # every <g/> stands between two tokens of the same paragraph
     for i, x in enumerate(lines):
         if x == "<g/>":
@@ -224,7 +224,7 @@ def test_entry_names_are_unique_posix_paths():
 def test_xml_name():
     taken = {"id"}
     assert [export.xml_name(k, taken) for k in ("id", "date of birth", "2x", "", "é")] == \
-        ["id_2", "date_of_birth", "_2x", "attr", "_"]
+        ["id_2", "date_of_birth", "_2x", "attr", "é"]
 
 
 def test_endpoint(tmp_path, monkeypatch):

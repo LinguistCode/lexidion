@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 import sys
 import tempfile
+import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
 from xml.sax.saxutils import escape
@@ -37,12 +38,15 @@ if str(ROOT) not in sys.path:
 
 WS_NONE, WS_SPACE, WS_NEWLINE = 0, 1, 2
 FORMATS = ("vert", "xml", "txt")
-_NAME_RE = re.compile(r"[^A-Za-z0-9_]")
+# characters of XML names (XML 1.0, 5th edition, productions 4 and 4a) other than : . and -
+_NAME_START = ("A-Z_a-z\xc0-\xd6\xd8-\xf6\xf8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c-\u200d\u2070-\u218f"
+               "\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\U00010000-\U000effff")
+_NAME_RE = re.compile(f"[^{_NAME_START}0-9\xb7\u0300-\u036f\u203f-\u2040]")
+_START_RE = re.compile(f"[{_NAME_START}]")
 
 
 def slug(name: str) -> str:
     """An ASCII file-name part for a corpus or subcorpus name."""
-    import unicodedata
     s = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode()
     return re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower() or "corpus"
 
@@ -54,9 +58,10 @@ def token_attrs(corpus) -> list[str]:
 
 
 def xml_name(name: str, taken: set) -> str:
-    """A valid XML attribute name for a metadata key (spaces and other characters become _)."""
-    n = _NAME_RE.sub("_", str(name).strip()) or "attr"
-    if not (n[0].isalpha() or n[0] == "_"):
+    """A valid XML attribute name for a metadata key (spaces and punctuation become _; accented
+    and non-Latin letters are kept)."""
+    n = _NAME_RE.sub("_", unicodedata.normalize("NFC", str(name).strip())) or "attr"
+    if not _START_RE.match(n):
         n = "_" + n
     base, k = n, 2
     while n in taken:

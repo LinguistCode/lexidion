@@ -5,10 +5,13 @@ coding projects can also be downloaded as Excel workbooks (see below). In the Wi
 download opens a Save dialog; in a browser, the file goes to the browser's download folder.
 
 CSV files are UTF-8, comma-separated, with values containing commas, quotes or line breaks quoted
-(`"…"`, with inner quotes doubled). Some files start with lines beginning with `#` that record the
-query and settings; tell your spreadsheet or statistics software to treat them as comments (in R,
-`read.csv(file, comment.char = "#")`; in Python, `pandas.read_csv(file, comment="#")`). Excel opens
-UTF-8 files correctly through *Data › From Text/CSV*.
+(`"…"`, with inner quotes doubled). They start with a byte-order mark, so that Excel shows accents
+correctly; the files of a [lexical matrix](#lexical-matrices), made for R and Python, have none. The
+first line of the tables of an analysis begins with `#` and records what the table was computed from: the corpus, the query, the
+subcorpus, the filter and the settings. They are those of the table shown, even if you have changed a menu since. Tell your spreadsheet or statistics software to treat them as comments (in R,
+`read.csv(file, skip = 1, fileEncoding = "UTF-8-BOM")`; in Python, `pandas.read_csv(file, skiprows=1)`). Skip that one line instead of declaring `#` a comment character:
+a word of the table may contain a `#`. A file that holds several tables (Compare groups, Lexical
+diversity, Correspondence analysis) introduces each of them with its own `#` line.
 
 Relative frequencies are written in the base chosen in the top bar (per million, per 100,000 or per
 10,000), and the column names say which; a lexical matrix has its own choice of base.
@@ -31,7 +34,9 @@ archive.
 [Creating corpora](corpora.md)); `lc` is derived from the word and is left out. Each document is a
 `<doc>` element (or `<text>`, CQPweb's name, chosen in **Structure**) whose attributes are `id`
 (`d1`, `d2`… in corpus order), the file name (`file`) and the metadata; a metadata name that is not
-a valid XML name is changed (`date of birth` → `date_of_birth`). Paragraphs are `<p>`, sentences
+a valid XML name is changed (`date of birth` → `date_of_birth`), while accented and non-Latin letters are kept
+(`année`, `жанр`), as XML allows. The IMS Open Corpus Workbench accepts only ASCII letters, digits, `-` and `_` in attribute
+names: for CQPweb, rename such attributes in the metadata table first. Paragraphs are `<p>`, sentences
 `<s>`, and `<g/>` ("glue") stands between two tokens with no space between them, inside a sentence
 or between two sentences. `&`, `<` and `>` are written `&amp;`, `&lt;` and `&gt;` (and `"` in
 attributes `&quot;`), the escaping that `cwb-encode -x` decodes. In Sketch Engine, declare the

@@ -49,7 +49,11 @@ Only the documents that the query can match are grouped: a query restricted to
 **Cards.** *Text-level tests* names the unit of observation (documents, or the level chosen
 automatically). With more than two groups, **Kruskal–Wallis** tests whether the groups differ at
 all at the text level. A **warning** appears when documents belong to more than one group (possible
-with overlapping subcorpora): the tests assume independent groups.
+with overlapping subcorpora). The tests assume independent samples, so the pairs that share documents
+are not tested: their row gives the frequencies, the Log Ratio and the effect sizes ($r$, $d$) without p-values
+or confidence intervals, and the tooltip of *not tested* the number of shared documents. Kruskal–Wallis, which concerns all the
+groups, is left out. The other pairs are tested as usual, and the Bonferroni correction counts only the
+pairs tested.
 
 **Box plot.** One box per group: quartiles of the relative frequency per unit, median (line), mean
 (◆), whiskers at 1.5 × the interquartile range, and the corpus-level (pooled) frequency of the
@@ -169,6 +173,7 @@ are in [Nested documents](metadata.md#nested-documents-and-the-unit-of-observati
   read the Kruskal–Wallis test first.
 - **Relative frequencies of short texts are noisy.** Set **Min. document size** when the corpus
   mixes very short and long documents, and report it.
-- **Overlapping groups** (subcorpora sharing documents) violate the independence the tests assume.
+- **Overlapping groups** (subcorpora sharing documents) are described but not tested against each other.
+  To compare a subcorpus with a larger one that contains it, make a subcorpus of the rest.
 - **The token-level tests are shown for comparison** with other tools; base conclusions about text
   types on the text-level tests.

@@ -33,6 +33,7 @@ PRECISIONS = ("year", "month", "day")
 MAX_CATEGORY_VALUES = 300          # above this, an attribute cannot be used to group documents
 DATE_VALUE_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
 SCHEMA_FILE = "schema.json"
+ID_NAME_RE = re.compile(r"(^|[._ -])id$", re.I)
 
 
 def parse_date(v):
@@ -87,6 +88,8 @@ def infer_type(name: str, present: list) -> str:
     """Guess an attribute's type from its values (the user can change it)."""
     if not present:
         return "text"
+    if ID_NAME_RE.search(name) and all(str(v).strip().isdigit() for v in present):
+        return "text"             # document numbers, not years or quantities
     if all(parse_date(v) is not None for v in present):
         return "date"
     if all(_num(v) is not None for v in present):

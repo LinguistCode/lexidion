@@ -3,8 +3,8 @@
 Lexical diversity and the bands of Over time.
 
 Subcorpora that partition the corpus exactly as the values of an attribute must give the same
-results as grouping by that attribute; subcorpora that share documents are refused where a test
-needs disjoint groups (the chi-squared test of Patterns), and reported elsewhere."""
+results as grouping by that attribute; subcorpora that share documents are reported, and never tested
+against each other (tests/test_samples.py)."""
 import numpy as np
 import pytest
 
@@ -46,11 +46,6 @@ def test_patterns_subset_leaves_other_uses_out_of_the_test(rand):
     assert in_c > 0 and s["ungrouped"] == in_c
     assert s["test"]["n"] == a["total"] - in_c
     assert s["total"] == a["total"]            # the frequencies still cover the whole selection
-
-
-def test_patterns_refuse_overlapping_subcorpora(rand):
-    with pytest.raises(ValueError, match="share documents.*do not overlap"):
-        rand.pattern_profile("fear", group_subcorpora=[rand.ids[0], rand.ab], min_freq=1)
 
 
 def test_shell_partition_equals_attribute_and_overlap_counts_in_each(rand):

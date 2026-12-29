@@ -112,7 +112,8 @@ the ranges of two hits is therefore counted twice, and a collocate that appears 
 hit is counted twice.
 
 With $f_A$ the number of hits of the node, $f_B$ the frequency of the collocate in the (sub)corpus
-(all tokens) and $N$ the size of the (sub)corpus in the counting unit of the top bar, the measures
+(all tokens) and $N$ the size of the (sub)corpus in the counting unit of the top bar (for a query with
+`within <doc …/>`, see [below](#queries-restricted-to-some-documents)), the measures
 are those of Sketch Engine ([Rychlý 2008](references.md#rychly2008);
 [Kilgarriff et al. 2014](references.md#kilgarriff2014)):
 
@@ -140,6 +141,16 @@ where $R_i$ and $C_j$ are the row and column totals, and $0 \ln 0 = 0$.
 > analyses with the same range. And since $f_{AB}$ counts positions, it can exceed $f_A$ or $f_B$;
 > the table then has a negative cell and G² is undefined ("–"). Use span-based counting when you
 > need a proper contingency table.
+
+### Queries restricted to some documents
+
+With `within <doc …/>` or `!within <doc …/>`, no hit can lie outside the documents that match. $N$, $f_B$ and, in
+span-based counting, the sample are therefore those of these documents, and the summary line gives their
+number. A contingency table describes one sample, from which the co-occurrences and the marginal frequencies are both
+counted ([Evert 2008](references.md#evert2008)): with $f_B$ and $N$ taken from the whole corpus, a word
+that is merely more frequent in the chosen documents would look attracted by the node. `[lemma="freedom"] within <doc president="Obama"/>`
+thus gives the same collocates as `[lemma="freedom"]` in a subcorpus of Obama's speeches, and as his
+column in **By group**.
 
 ### Span-based counting (Evert 2008)
 

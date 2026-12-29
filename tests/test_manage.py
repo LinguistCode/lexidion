@@ -142,7 +142,7 @@ def test_inspect(env):
     csvp = tmp / "m.csv"
     csvp.write_text("file,author\na.txt,Hugo\nb.txt,Sand\n", encoding="utf-8")
     r = ok(c.post("/api/manage/inspect", json={"kind": "csv", "path": str(csvp)}, headers=H))
-    assert r == {"columns": ["file", "author"], "rows": 2, "has_file": True}
+    assert r == {"columns": ["file", "author"], "rows": 2, "has_file": True, "encoding": "UTF-8", "delimiter": "comma"}
     bad = c.post("/api/manage/inspect", json={"kind": "text", "path": str(tmp / "nope")}, headers=H)
     assert bad.status_code == 400 and "not found" in bad.json()["detail"]
 

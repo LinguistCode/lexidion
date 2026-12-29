@@ -147,14 +147,16 @@ computed again after its definition changes.
   table and the size show how many of the selected documents this leaves out.
 - **Subcorpora used as groups should not overlap.** A document in two subcorpora is counted in
   both groups, so the groups are no longer independent samples, which every test between groups
-  assumes. The tools therefore treat overlap as follows:
+  assumes. The rule is the same everywhere: frequencies and effect sizes are always given, but no
+  test is computed on samples that share documents.
 
   | Tool | Subcorpora that share documents |
   |---|---|
-  | Patterns (*What follows a word*) | refused: the χ² test needs each use of the lemma in exactly one group |
+  | Patterns (*What follows a word*) | percentages per group, without the χ² test |
   | Collocations › By group | the collocates are shown side by side, but none is tested as *key for* a group (the group and the other groups pooled would share co-occurrences) |
-  | Compare groups, Lexical diversity | the tests are run, with a warning card giving the number of shared documents |
-  | Correspondence analysis | run, with a warning: the columns are not a partition of the corpus |
+  | Compare groups, Lexical diversity | the pairs that share documents are not tested, nor is Kruskal–Wallis; the other pairs are |
+  | Keywords | the shared documents count in the focus only ([why](keywords.md#overlapping-subcorpora)) |
+  | Correspondence analysis | run, since it is descriptive, but without the χ² of the table and with a warning ([details](correspondence-analysis.md#limits)) |
   | Shell nouns, Similar words, Lexicons | descriptive only: a shared document counts in each group, and the summary says how many there are |
 
 - **Groups must not be defined by what is measured.** A subcorpus made from a concordance (the

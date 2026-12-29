@@ -173,6 +173,7 @@ def keep_hyphenated_words(nlp):
 
 
 UNREADABLE: list[str] = []
+ENCODINGS: dict[str, str] = {}        # files not read as UTF-8 (annotation/textio.py)
 
 
 def read_paragraphs(path: Path) -> list[str]:
@@ -180,7 +181,7 @@ def read_paragraphs(path: Path) -> list[str]:
     a warning)."""
     from annotation.documents import paragraphs
     try:
-        return paragraphs(path)
+        return paragraphs(path, ENCODINGS)
     except Exception as ex:  # noqa: BLE001 - a damaged file must not stop the build
         UNREADABLE.append(str(path))
         print(f"warning: could not read {path.name} ({type(ex).__name__}: {ex}); it is kept as an empty "
@@ -275,7 +276,7 @@ def main():
 
     res = annotate_spacy(lambda d: read_paragraphs(files[d]), len(files), a.model, a.n_process, a.batch_size,
                          a.split_hyphens)
-    write_spacy_index(a.output, res, docs_meta, {"name": a.name, **source_meta(a)},
+    write_spacy_index(a.output, res, docs_meta, {"name": a.name, **source_meta(a), **encodings_meta(a)},
                       inverted_index=not a.no_inverted_index)
     semantic_tags(a)
     report_unreadable()
@@ -422,6 +423,18 @@ def semantic_tags(a):
             sys.exit(f"Semantic tags: {ex}")
 
 
+def encodings_meta(a) -> dict:
+    """meta.json: the files not read as UTF-8, by encoding (shown in Corpus info); also printed."""
+    from annotation.textio import LABELS
+    out: dict[str, list[str]] = {}
+    for p, enc in ENCODINGS.items():
+        out.setdefault(LABELS[enc], []).append(Path(p).relative_to(a.input).as_posix())
+    for enc, names in out.items():
+        print(f"warning: {len(names)} file(s) not in UTF-8 read as {enc}: {', '.join(names[:10])}"
+              + (" ..." if len(names) > 10 else ""), file=sys.stderr)
+    return {"encodings": out} if out else {}
+
+
 def report_unreadable():
     if UNREADABLE:
         print(f"warning: {len(UNREADABLE)} file(s) could not be read and are empty documents: "
@@ -432,7 +445,7 @@ def report_unreadable():
 def build_treetagger(a, files, docs_meta):
     from annotation.treetagger import build
     b, extra = build([read_paragraphs(p) for p in files], docs_meta, a.language, a.treetagger, a.unitok)
-    meta = b.write(a.output, {"name": a.name, **extra, **source_meta(a)}, inverted_index=not a.no_inverted_index)
+    meta = b.write(a.output, {"name": a.name, **extra, **source_meta(a), **encodings_meta(a)}, inverted_index=not a.no_inverted_index)
     semantic_tags(a)
     report_unreadable()
     print(f"Corpus id: {a.output.parent.name}")

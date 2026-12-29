@@ -46,7 +46,7 @@ a few dimensions. It is descriptive: it shows structure, it does not test it.
 | **Max. rows** | at most this many rows: the most frequent items that pass the filters (default 200, at most 5,000). Ties are broken alphabetically |
 | **Item filter** | a regular expression that the whole item must match (e.g. `[a-z]+` keeps lowercase words) |
 | **Supplementary rows** | items, separated by commas, projected on the map after the analysis (they do not need to pass the frequency filters) |
-| **Supplementary columns** | parts ticked in the box under the options: projected, not analysed. Shown when the columns have at least three values |
+| **Supplementary columns** | parts ticked in the box under the options: projected, not analysed. Shown when the columns have at least three values, *(none)* included |
 | **Clustering** | Ward's clustering of the columns (default), of the rows, or none |
 | **Clusters** | the number of clusters; empty = the suggested number (see [Clustering](#clustering)) |
 | **Clustering axes** | the factor axes on which the points are clustered: all (default), or the first 2, 3, 5 or 10 |
@@ -58,8 +58,8 @@ average, from the average profile: 0 means that every column has the same distri
 rows. The χ² of the table is given as a descriptive figure only, without a p-value: its test
 assumes independent observations, which the tokens of a text are not
 ([Kilgarriff 2005](references.md#kilgarriff2005)). *Rows* gives how many items passed the filters
-and how many of them were kept. Warnings appear when documents belong to several columns (with
-overlapping subcorpora: their tokens are then counted in each column), when a column contains none
+and how many of them were kept. Warnings appear when active columns share documents (overlapping
+subcorpora; the χ² is then not given), when a column contains none
 of the rows (it is left out), and when a supplementary item is not in the corpus.
 
 **Eigenvalues.** Each axis summarises a share of the total inertia (its eigenvalue, or principal
@@ -124,6 +124,11 @@ distance between two points is the χ² distance between their profiles and the 
 total inertia. Clustering on the first axes only leaves out the variation of the last axes, often
 regarded as noise ([Husson, Josse & Pagès 2010](references.md#husson2010)).
 
+Up to 5,000 points can be clustered (the maximum of **Max. rows**). Above 1,000, the drawing shows only the
+top of the tree: its leaves are groups of rows, with their number and most frequent items, and the table
+of the rows and the CSV give the cluster of each row. The computation keeps the nearest neighbour of each point to
+avoid searching all the distances at each merge ([Müllner 2011](references.md#mullner2011)); it is exact.
+
 The dashed line cuts the tree into the chosen number of clusters $k$; the card gives the share of
 the inertia that lies between the clusters, $1 - W(k)/W(1)$, where $W(k)$ is the within-cluster
 inertia with $k$ clusters. The **suggested number** is the one of FactoMineR's HCPC
@@ -174,8 +179,13 @@ and the Ward hierarchy, partition and suggested number of clusters of HCPC agree
   question.
 - **Documents as columns.** Short documents have unstable profiles and large χ² distances. Group
   them by an attribute when you can.
-- **Overlapping subcorpora** are allowed but are not a partition of the corpus: their shared
-  documents pull them together.
+- **Overlapping subcorpora** are allowed, because CA describes any table of non-negative counts. Placing
+  side by side the columns of several partitions of the same texts (periods, then genres) is even an established
+  use, that of *stacked tables* ([Greenacre 2017](references.md#greenacre2017): ch. 17). But the shared
+  documents weigh in each of their columns and pull them together, $n$ counts their tokens several times, and
+  the table is no longer a contingency table: its χ² is not given. If one subcorpus contains
+  others (*2001–2008* and *2001*), make it a **supplementary column**: it is then placed on the map
+  without shaping the axes, at the weighted average of the columns it contains.
 - CA describes the table; it does not say whether a difference would recur in another sample.
   Test specific contrasts with [Keywords](keywords.md) or [Compare groups](compare-groups.md).
 

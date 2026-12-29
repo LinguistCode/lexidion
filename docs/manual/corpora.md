@@ -40,7 +40,7 @@ corpus has an inverted index). For each corpus:
 
 | Format | What is read | Paragraphs |
 |---|---|---|
-| `.txt` | the whole file, in **UTF-8** (with or without a byte-order mark; invalid bytes are replaced by �) | each non-empty line; a text whose lines are broken in mid-sentence should be re-flowed first |
+| `.txt` | the whole file, in any encoding [described below](#encodings) (UTF-8 is the safest) | each non-empty line; a text whose lines are broken in mid-sentence should be re-flowed first |
 | `.docx` (Word) | the main text, tables included, in document order; text boxes after the paragraph they are anchored to | each paragraph, each cell paragraph of a table; a manual line break starts a new one |
 | `.pptx` (PowerPoint) | the text of the slides' shapes, slide by slide in the presentation's order | each text paragraph |
 | `.xlsx` (Excel) | every cell that holds text, sheet by sheet in the workbook's order, row by row (for example a column of survey answers); numbers, dates and numeric results of formulas are left out | each cell |
@@ -78,8 +78,9 @@ followed by a month and a day, with `-`, `_`, `.` or nothing in between (`1862-0
 `1862_04_03`, `18620403`), and must exist in the calendar. Untick **Read dates and years in file
 names** if your file names contain numbers that are not dates.
 
-**The metadata table** is a CSV file (comma-separated, UTF-8) with a header line and a column
-named `file`, which holds the file name (with or without its extension, or its path relative to
+**The metadata table** is a CSV file with a header line and a column
+named `file`. Its columns may be separated by commas, semicolons (as Excel writes them in French) or tabs,
+and its encoding is recognised as for texts. The `file` column holds the file name (with or without its extension, or its path relative to
 the folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
 YYYY-MM-DD also sets `year`. Empty cells are ignored.
 
@@ -103,6 +104,17 @@ After the build, you can rename attributes, set their types (category, number, d
 declare how documents are nested (chapters in works, works in authors): see
 [Document metadata](metadata.md).
 
+### Encodings
+
+A byte-order mark at the start of a `.txt`, `.csv` or vertical file decides (UTF-8,
+UTF-16 or UTF-32). Without one, the file is read as UTF-8 if all its bytes are valid UTF-8, as UTF-16 if it has
+the zero bytes of that encoding, and otherwise as Windows-1252, the encoding of older Western European Windows
+programs. That last choice is a guess, since every byte means something in Windows-1252: a text in another old
+encoding (Windows-1251 for Russian, Mac Roman) would come out with wrong letters. So every file
+not read as UTF-8 is named in the task's log and under **Corpus info**: open one and check its accents. A file that is
+nearly all UTF-8 with a few invalid bytes is kept as UTF-8, each invalid byte is shown as �, and the file is
+listed too. Web pages follow their declared encoding, unless their bytes contradict it.
+
 ## From files
 
 1. On the **Corpora** page, choose the tab **From files**.
@@ -112,7 +124,7 @@ declare how documents are nested (chapters in works, works in authors): see
    name is filled in with the folder's name.
 3. **Names of the sub-folder levels** (optional): for example `author,work`.
 4. **Metadata table** (optional): **Browse…** to a CSV file. The line below shows its number of rows
-   and its columns, or warns if there is no `file` column.
+   and its columns, with the separator and encoding when they are not commas and UTF-8, or warns if there is no `file` column.
 5. **Corpus name**: the name shown in the application. A new name creates a new corpus; the name
    of an existing corpus replaces it, after a confirmation (its subcorpora and metadata settings
    are kept, since they are defined by metadata, not by document numbers).
@@ -272,12 +284,17 @@ Engine's.
 3. **Names of the folder levels in the documents' file names** (optional): if you uploaded a folder
    structure to Sketch Engine (for example `Bush/2001/speech.txt`), `president,year` turns the
    levels into attributes.
-4. **Structure that is the document** (optional): by default each `<doc>` is a document. With
+4. **Structure that is the document** (optional): by default each `<doc>` is a document,
+   or each `<text>` when the file has no `<doc>`. If it has neither, the line under the field names the structures
+   found, and without a choice the whole file becomes one document. With
    `chapter`, each `<chapter>` becomes a document, and inherits the attributes of the structures
    around it (see [Document metadata](metadata.md)).
 5. **Metadata table** and **Read dates in file names**: as for files, matched against the
-   documents' `filename` (or `id`).
+   documents' `filename` (or `id`). An `id` made only of digits (`1850`) is a number in a series, not a
+   year: it gives no date, and its type is *text*.
 6. **Corpus name**, then **Create the corpus**.
+
+Attribute values may be in double or single quotes (`<text id='a1'>`).
 
 **What is copied, what is derived.** `word`, `tag` and `lemma` are copied (the lemma is the
 *lempos* column without its final `-x` suffix: `nation-n` → *nation*). `lc` is the lower-cased

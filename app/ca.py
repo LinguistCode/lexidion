@@ -44,6 +44,7 @@ References
   American Statistical Association 58(301), 236-244.
 - Lance, G. N. & Williams, W. T. (1967). A general theory of classificatory sorting strategies:
   1. Hierarchical systems. The Computer Journal 9(4), 373-380.
+- Müllner, D. (2011). Modern hierarchical, agglomerative clustering algorithms. arXiv:1109.2378.
 - Husson, F., Josse, J. & Pagès, J. (2010). Principal component methods - hierarchical
   clustering - partitional clustering: why would we need to choose for visualizing data?
   Technical report, Agrocampus Ouest.
@@ -52,7 +53,7 @@ from __future__ import annotations
 
 import numpy as np
 
-MAX_CLUSTER_POINTS = 1000   # Ward below is O(n^2) memory and O(n^3) time
+MAX_CLUSTER_POINTS = 5000   # Ward below keeps the n x n matrix of distances (200 MB for 5,000 points)
 
 
 def _profiles_d2(N, c):
@@ -149,17 +150,24 @@ def ward(X, w):
     if n > MAX_CLUSTER_POINTS:
         raise ValueError(f"Too many points to cluster ({n}; at most {MAX_CLUSTER_POINTS})")
     sq = (X ** 2).sum(axis=1)
-    D2 = np.maximum(sq[:, None] + sq[None, :] - 2 * X @ X.T, 0)
-    D = np.outer(w, w) / (w[:, None] + w[None, :]) * D2
+    D = np.empty((n, n))
+    for a in range(0, n, 500):               # by blocks: no second n x n matrix in memory
+        s = slice(a, a + 500)
+        d2 = np.maximum(sq[s, None] + sq - 2 * X[s] @ X.T, 0)
+        D[s] = w[s, None] * w / (w[s, None] + w) * d2
     np.fill_diagonal(D, np.inf)
+    # smallest distance of each row and its (first) column: a merge changes few of them, so the
+    # clustering takes about n^2 operations instead of n^3 (Müllner 2011, the "generic" algorithm)
+    near = D.argmin(axis=1)
+    dist = D[np.arange(n), near]
     wt = w.copy()
     ids = np.arange(n)
     alive = np.ones(n, bool)
     merges = np.zeros((n - 1, 2), np.int64)
     heights = np.zeros(n - 1)
     for t in range(n - 1):
-        flat = int(np.argmin(D))
-        i, j = divmod(flat, n)
+        i = int(np.argmin(dist))
+        j = int(near[i])
         if i > j:
             i, j = j, i
         dij = D[i, j]
@@ -177,6 +185,15 @@ def ward(X, w):
         alive[j] = False
         wt[i] = wi + wj
         ids[i] = n + t
+        dist[j] = np.inf
+        closer = alive & ((new < dist) | ((new == dist) & (i < near)))
+        lost = alive & ((near == i) | (near == j))      # their nearest cluster has changed
+        lost[i] = True
+        near[closer] = i
+        dist[closer] = new[closer]
+        for k in np.flatnonzero(lost):
+            near[k] = int(np.argmin(D[k]))
+            dist[k] = D[k, near[k]]
     return merges, heights
 
 

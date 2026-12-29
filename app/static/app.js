@@ -137,6 +137,15 @@ function download(blob, name) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// a CSV made in the browser; the byte order mark makes Excel read it as UTF-8
+const saveCsv = (text, name) => download(new Blob(["\ufeff" + text], { type: "text/csv" }), name);
+// the first line of a table's CSV: what the result was computed on (res._ask), then other settings
+function csvNote(res, ...more) {
+  const q = res._ask, flt = filterChain(q.filter).map(f => `${filterKind(f)} ${filterText(f)}`).join("; ") || "none";
+  return "# " + [S.info.name, ...(res.cql ? [`query: ${res.cql}`] : []), `subcorpus: ${q.subName}`, ...(res.cql || res.series ? [`filter: ${flt}`] : []),
+    ...more].filter(Boolean).join(" | ").replace(/\s*[\r\n]+\s*/g, " ") + "\n";
+}
+const csvBase = u => `relative frequencies ${rfLong()} ${unitLabel(u)}`;
 const csvCell = v => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function csvOf(cols, rows) {
   const esc = csvCell;
@@ -275,6 +284,7 @@ function subcTicks(box, empty = "No subcorpora yet.") {
     : [el("span", { class: "hint" }, empty)]));
 }
 // documents in more than one of the chosen subcorpora: counted in each group
+const overlapWarn = n => `${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one group: no test is made between groups that share documents, only their frequencies and effect sizes are given`;
 const overlapNote = n => n ? ` · ${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one of the chosen subcorpora and counted in each` : "";
 // unit of observation for text-level statistics: documents, or a level that contains them
 function unitObsOptions(sel) {
@@ -970,7 +980,7 @@ async function runColl() {
     res._ask = q;
     S.collRes = res; S.collBody = body;
     S.ranFor.coll = key;
-    $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${q.subName} (N = ${fmtInt(res.n)} ${unitLabel(q.unit)}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
+    $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${q.subName}${res.docs_searched !== null ? `, only the ${fmtInt(res.docs_searched)} documents that the query searches` : ""} (N = ${fmtInt(res.n)} ${unitLabel(q.unit)}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
       el("b", {}, fmtInt(res.rows.length)), " collocates",
       res.expected === "span" ? ` · span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "",
       " · ", el("span", { class: "cpn", title: "Collocation parameters notation (Brezina, McEnery & Wattam 2015): statistic ID and name (version a = expected frequency from the node frequency), cut-off, span, minimum frequency of the collocate (C) and of the collocation (NC), filters. Report it with the results." }, "CPN ", el("code", {}, res.cpn)));
@@ -1323,7 +1333,7 @@ function exportCollGroups() {
   if (!res) return;
   const head = ["collocate", ...res.groups.flatMap(g => [`${g.label}_f`, `${g.label}_${res.sort}`, `${g.label}_LL`, `${g.label}_p`, `${g.label}_LogRatio`]), "key_for"];
   const lines = res.rows.map(r => [r.item, ...r.groups.flatMap(g => [g.f_ab, g.score ?? "", g.ll ?? "", g.p ?? "", g.log_ratio ?? ""]), r.key_for || ""].map(csvCell).join(","));
-  download(new Blob([`# query: ${res.cql}; Bonferroni alpha ${res.alpha}\n` + [head.map(csvCell).join(","), ...lines].join("\n")], { type: "text/csv" }), "collocates_by_group.csv");
+  saveCsv(csvNote(res, `Bonferroni alpha ${res.alpha}`) + [head.map(csvCell).join(","), ...lines].join("\n"), "collocates_by_group.csv");
 }
 
 // ------------------------------------------------------------------ compare groups
@@ -1408,7 +1418,7 @@ function renderCmp(res) {
   // the box plot and the group table show the relative frequencies in the chosen base
   const rfDesc = d => d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, ["n", "outliers"].includes(k) ? v : rf(v)]));
   const groups = res.groups.map(g => ({ ...g, pm: rf(g.pm), desc: rfDesc(g.desc) }));
-  $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), ` · ${res._ask.subName} · ${res.groups.length} groups, ${res.n_pairs} pairs (Bonferroni ×${res.n_pairs}) · ${res.ms} ms`,
+  $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), ` · ${res._ask.subName} · ${res.groups.length} groups, ${res.pairs.length} pairs (Bonferroni ×${res.n_pairs}) · ${res.ms} ms`,
     res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
   const cards = $("#cmp-stats");
   cards.replaceChildren();
@@ -1417,7 +1427,7 @@ function renderCmp(res) {
   unitsCard(card, res.units, "Text-level tests");
   if (res.kruskal) card(`Kruskal-Wallis (text level, df = ${res.kruskal.df})`, `H = ${fmtNum(res.kruskal.h, 2)} · p = ${fmtP(res.kruskal.p)} · ε² = ${fmtNum(res.kruskal.epsilon2, 3)}`,
     `Do the groups differ in frequency per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
-  if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
+  if (res.overlap_docs) card("Warning", overlapWarn(res.overlap_docs), "The tests assume independent samples. Tests of the other pairs are not affected.", true);
   $("#cmp-plot-card").hidden = false;
   $("#cmp-plot-title").textContent = `Relative frequency per ${un}`;
   $("#cmp-plot").replaceChildren(boxPlot(groups, { axis: `${rfLong()} ${ul}, per ${un}` }));
@@ -1456,12 +1466,12 @@ function renderCmp(res) {
         boot ? el("th", { class: "num", title: `Bootstrap test of Lijffijt et al. (2016) on the pooled frequencies` }, "Boot. p (Bonf.)") : null,
         boot ? el("th", { class: "num", title: `Permutation test: the ${unitsName(res.units).toLowerCase()} are relabelled between the two groups (all relabellings when there are at most ${fmtInt(res.n_boot)}, otherwise ${fmtInt(res.n_boot)} random ones); statistic: difference of pooled frequencies divided by its standard error (Janssen 1997; Chung & Romano 2013). Exact level when units are exchangeable under H0.` }, "Perm. p (Bonf.)") : null)),
     el("tbody", {}, res.pairs.map(r => el("tr", {},
-      el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)),
+      el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b), r.shared_docs ? el("span", { class: "dim", title: `${fmtInt(r.shared_docs)} shared documents: the two samples are not independent` }, " (not tested)") : ""),
       el("td", { class: "num" }, fmtRf(r.pm_a, 1)), el("td", { class: "num" }, fmtRf(r.pm_b, 1)),
-      el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, ci(r.lr, r.lr_lo, r.lr_hi)),
+      el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, r.shared_docs ? fmtNum(r.lr, 2) : ci(r.lr, r.lr_lo, r.lr_hi)),
       el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
       pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtRf(r.mean_a - r.mean_b, 1)),
-      boot ? el("td", { class: "num" }, r.boot_p === null ? "–" : ivl(fmtNum(r.boot_lr_lo ?? -Infinity, 2), fmtNum(r.boot_lr_hi ?? Infinity, 2))) : null,
+      boot ? el("td", { class: "num" }, r.boot_p === null || r.boot_p === undefined ? "–" : ivl(fmtNum(r.boot_lr_lo ?? -Infinity, 2), fmtNum(r.boot_lr_hi ?? Infinity, 2))) : null,
       boot ? pcell(r.boot_p_adj) : null,
       boot ? pcell(r.perm_p_adj) : null))));
   S.cmpRes = res;
@@ -1481,12 +1491,12 @@ function renderCmp(res) {
 function exportCmp() {
   const r = S.cmpRes;
   if (!r) return;
-  const cols = ["a", "b", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj", "perm_p", "perm_p_adj", "perm_exact", "perm_n"];
+  const cols = ["a", "b", "shared_docs", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj", "perm_p", "perm_p_adj", "perm_exact", "perm_n"];
   // relative frequencies (per million in the response) in the chosen base, named after it
   const RF = { pm_a: `${rfTag()}_a`, pm_b: `${rfTag()}_b`, mean_a: `mean_${rfTag()}_a`, mean_b: `mean_${rfTag()}_b`, median_a: `median_${rfTag()}_a`, median_b: `median_${rfTag()}_b` };
   const csv = [cols.map(c => RF[c] || c).join(","), ...r.pairs.map(p => cols.map(c => csvCell(RF[c] ? rf(p[c]) : p[c])).join(","))].join("\n");
   const g = csvOf(S.tables["cmp-groups"].cols, S.tables["cmp-groups"].rows);
-  download(new Blob([`# query: ${r.cql}\n# relative frequencies ${rfLong()} ${unitLabel(r.unit)}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");
+  saveCsv(`${csvNote(r, csvBase(r.unit))}# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`, "compare_groups.csv");
 }
 
 // ------------------------------------------------------------------ lexical diversity
@@ -1537,7 +1547,7 @@ function renderDiv() {
   const T = res.tests[metric];
   const un = unitsNoun(res.units);
   unitsCard(card, res.units, "The tests");
-  if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
+  if (res.overlap_docs) card("Warning", overlapWarn(res.overlap_docs), "The tests assume independent samples. Tests of the other pairs are not affected.", true);
   if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)} · p = ${fmtP(T.kruskal.p)} · ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
     `Do the groups differ in lexical diversity per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
   if (res.trend?.mattr) card(`Trend: Spearman ρ, ${attrLabel(res.trend.attr)} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
@@ -1565,15 +1575,17 @@ function renderDiv() {
     fmt: (v, tick) => fmtNum(v, Math.max(0, -Math.floor(Math.log10(tick)) + (tick * 10 ** Math.floor(-Math.log10(tick)) % 1 ? 1 : 0))) }));
   // pairs
   const pairs = T?.pairs || [];
+  const many = res.groups.length > 2 && !pairs.length && res.groups.filter(g => g["units_" + metric]).length > 12;
   $("#dv-pairs-wrap").hidden = !pairs.length;
-  $("#dv-pairs-title").textContent = `Pairwise comparisons (${metric === "mattr" ? "MATTR" : "Über"} per ${un}, Bonferroni ×${pairs.length})`;
+  if (many) card("Pairwise comparisons", `not shown above 12 groups (${res.groups.length} here)`, "With so many pairs the Bonferroni correction leaves little power, and the table would be unreadable. Read the Kruskal-Wallis test, or compare fewer groups, for example subcorpora.", true);
+  $("#dv-pairs-title").textContent = `Pairwise comparisons (${metric === "mattr" ? "MATTR" : "Über"} per ${un}, Bonferroni ×${Math.max(1, pairs.filter(p => p.mw_p_adj !== null).length)})`;
   const dg = metric === "mattr" ? 4 : 2;
   renderTable("dv-pairs", [
     { key: "pair", label: "Pair", sortVal: r => r.a + r.b, fmt: r => el("span", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)), csv: r => `${r.a} vs ${r.b}` },
     { key: "median_a", label: "Median A", num: true, fmt: r => fmtNum(r.median_a, dg) },
     { key: "median_b", label: "Median B", num: true, fmt: r => fmtNum(r.median_b, dg) },
     { key: "mw_u", label: "U", num: true, fmt: r => fmtNum(r.mw_u, 0) },
-    { key: "mw_p_adj", label: "p (Bonf.)", num: true, fmt: r => el("span", { class: r.mw_p_adj <= 0.05 ? "sig" : "" }, fmtP(r.mw_p_adj)) },
+    { key: "mw_p_adj", label: "p (Bonf.)", num: true, fmt: r => el("span", { class: r.mw_p_adj !== null && r.mw_p_adj <= 0.05 ? "sig" : "" }, fmtP(r.mw_p_adj)) },
     { key: "r_rb", label: "r (rank-biserial)", num: true, fmt: r => fmtNum(r.r_rb, 2), title: "+ = A tends higher" },
     { key: "cohen_d", label: "Cohen's d", num: true, fmt: r => fmtNum(r.cohen_d, 2) },
   ], pairs);
@@ -1596,12 +1608,22 @@ function exportDiv() {
   const g = csvOf(S.tables["dv-groups"].cols, S.tables["dv-groups"].rows);
   const d = csvOf(S.tables["dv-docs"].cols, r.docs);
   const p = S.tables["dv-pairs"] ? csvOf(S.tables["dv-pairs"].cols, S.tables["dv-pairs"].rows) : "";
-  download(new Blob([`# lexical diversity: types = ${r.attr}, tokens = ${r.unit}, MATTR window = ${r.window}\n# groups\n${g}\n\n# pairwise (${S.dvMetric || "mattr"})\n${p}\n\n# documents\n${d}\n`], { type: "text/csv" }), "lexical_diversity.csv");
+  saveCsv(`${csvNote(r, `lexical diversity: types = ${r.attr}, tokens = ${r.unit}, MATTR window = ${r.window}`)}# groups\n${g}\n\n# pairwise (${S.dvMetric || "mattr"})\n${p}\n\n# documents\n${d}\n`, "lexical_diversity.csv");
 }
 
 // ------------------------------------------------------------------ over time
 const BAND_COLORS = ["#cce5dc", "#ffdbd1", "#dfe3f5", "#fbefc4", "#d9ecf6", "#eedcf2", "#e3f0cf", "#f3e0d0"];
 const BIN_SIZES = [1, 2, 4, 5, 10, 25, 50, 100];
+const numText = n => (NUM.locale === "fr-FR" ? String(n).replace(".", ",") : String(n));
+// sizes of the periods: years or units; numbers with decimals also have sizes below 1. When 1 does not
+// suit the attribute (values from 0 to 1), the first size that gives at most 20 periods is proposed.
+function fillBins(sel, a, label, def = "1") {
+  const prev = +sel.value, range = a?.type === "number" && a.decimals ? a.range[1] - a.range[0] : 0;
+  const sizes = range ? [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5].filter(n => range / n <= 200).concat(BIN_SIZES) : BIN_SIZES;
+  sel.replaceChildren(...sizes.map(n => el("option", { value: n }, label(n))));
+  const ok = n => sizes.includes(n) && !(range && range / n < 2);
+  sel.value = String(ok(prev) ? prev : ok(+def) ? def : sizes.find(n => range / n <= 20) ?? 1);
+}
 function timeParams() {
   const attr = $("#t-attr").value, a = attrOf(attr);
   const fine = a && fineDate(a);
@@ -1623,8 +1645,7 @@ function syncTimeOpts() {
   $("#t-bin-l").hidden = fine && $("#t-gran").value !== "year";
   // bins: years for dates, plain units for numbers; aligned on multiples of the size (or the schema's bin origin)
   const bin = $("#t-bin"), prev = bin.value || "1", isDate = a?.type === "date";
-  bin.replaceChildren(...BIN_SIZES.map(n => el("option", { value: n }, isDate ? `${n} year${n > 1 ? "s" : ""}` : `${n}`)));
-  bin.value = BIN_SIZES.includes(+prev) ? prev : "1";
+  fillBins(bin, a, n => isDate ? `${n} year${n > 1 ? "s" : ""}` : numText(n));
 }
 function buildTimeOptions() {
   const I = S.info;
@@ -1856,13 +1877,15 @@ async function runKw() {
     if (live()) renderKw(res, body);
   } catch (e) { if (live()) showError(e.message); }
 }
+const kwShared = res => (res.shared_docs ? `${fmtInt(res.shared_docs)} document${res.shared_docs > 1 ? "s" : ""} of the reference ${res.shared_docs > 1 ? "are" : "is"} also in the focus, and counted in the focus only: the tests compare two independent samples.` : "");
 function renderKw(res, body) {
   S.kwRes = [res, body];
   const ul = res.basis === "texts" ? "documents"
     : res.n > 1 ? `${res.skip ? res.skip + "-skip-" : ""}${res.n}-gram occurrences` : unitLabel(body.unit);
   $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
     el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
-    body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "");
+    body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "",
+    ...[kwShared(res), res.ref_note].filter(Boolean).map(t => el("div", { class: "hint" }, t)));
   const attr = res.attr;
   const cols = [
     { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.cql || `[${attr}=="${lit(r.item)}"]`, body.focus)) },
@@ -1893,6 +1916,11 @@ function renderKw(res, body) {
   }
   renderTable("kw-table", cols, res.rows, { empty: "No significant keywords with these settings" });
   $("#kw-csv").disabled = !res.rows.length;
+}
+function kwNote(res, body) {
+  return `# ${S.info.name} | focus: ${res.focus_name} (${res.focus_size}) | reference: ${res.ref_name}${res.shared_docs ? ` without the ${res.shared_docs} documents of the focus` : ""} (${res.ref_size}) | ` +
+    (res.basis === "texts" ? "counted: documents" : csvBase(body.unit)) + ` | direction: ${body.direction} | min. frequency ${body.min_freq} | p <= ${body.p_max}` +
+    `${body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${res.n_tests} tests)` : ""}${body.item_regex ? ` | filter: ${body.item_regex}` : ""}\n`;
 }
 function syncRefType() {
   const t = $("#kw-reftype").value;
@@ -2025,6 +2053,7 @@ async function loadInfo() {
     ...(I.problems?.length ? [el("div", { class: "card pad info-unmatched", role: "alert" }, el("h2", {}, "A file of this corpus is damaged"),
       ...I.problems.map(p => el("p", {}, p + "."))) ] : []),
     metadataTableCard(),
+    encodingsCard(),
     ex.docs ? el("p", { class: "hint" }, `${fmtInt(ex.docs)} documents (${fmtInt(ex.tokens)} tokens) are excluded (see Duplicates) and left out of the figures below, except the tables by attribute.`) : "",
     el("div", { class: "info-stats" }, ...[["Tokens", I.tokens - ex.tokens], ["Words (no punctuation)", I.units.words - (ex.units?.words || 0)], ["Words, no numbers", I.units.nopunctnum - (ex.units?.nopunctnum || 0)],
       ["Letter-only words (is_alpha)", I.units.alpha - (ex.units?.alpha || 0)], ["Documents", I.docs - ex.docs], ["Sentences", I.sentences]]
@@ -2057,6 +2086,16 @@ function metadataTableCard() {
       " value is the document's file name exactly (with or without its extension, or its path in the folder). Correct the table or the file names and build the corpus again."),
     ...(docs.length ? [list(docs, `${fmtInt(docs.length)} ${docs.length === 1 ? "document has" : "documents have"} no row: their table attributes are empty, shown as (none)`)] : []),
     ...(rows.length ? [list(rows, `${fmtInt(rows.length)} ${rows.length === 1 ? "row matches" : "rows match"} no document (file values)`)] : []));
+}
+
+// text files not read as UTF-8 at the build (meta.json encodings, annotation/textio.py)
+function encodingsCard() {
+  const enc = Object.entries(S.info.encodings || {});
+  if (!enc.length) return "";
+  return el("div", { class: "card pad info-unmatched", role: "note" }, el("h2", {}, "Files that are not in UTF-8"),
+    el("p", { class: "hint" }, "Windows-1252 (Western European) is a guess: check the accents of these documents in the concordance. If they are wrong, save the files as UTF-8 and build the corpus again."),
+    ...enc.map(([name, files]) => el("details", { open: files.length <= 20 }, el("summary", {}, `${fmtInt(files.length)} ${files.length === 1 ? "file" : "files"} read as ${name}`),
+      el("ul", { class: "info-unmatched-list" }, files.map(x => el("li", {}, el("code", {}, x)))))));
 }
 
 // documents and tokens for each value of one attribute at a time: a list of the attributes, then a
@@ -2343,12 +2382,12 @@ function init() {
   $("#u-run").addEventListener("click", runUfa);
   $("#t-attr").addEventListener("change", syncTimeOpts);
   $("#t-gran").addEventListener("change", syncTimeOpts);
-  $("#t-csv").addEventListener("click", () => { const t = S.tables["t-table"]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), "over_time.csv"); });
+  $("#t-csv").addEventListener("click", () => { const t = S.tables["t-table"]; if (t) saveCsv(csvNote(S.timeRes, csvBase(S.timeRes.unit), `periods: ${S.timeRes.time_attr}`) + csvOf(t.cols, t.rows), "over_time.csv"); });
   $("#u-csv").addEventListener("click", () => {
     const r = S.ufaRes; if (!r) return;
     const ch = ["from,to,change,overlap,gained,lost", ...r.change.filter(Boolean).map(c => [c.from, c.to, c.change, c.overlap, `"${c.new.join(" ")}"`, `"${c.lost.join(" ")}"`].join(","))].join("\n");
     const cl = csvOf(S.tables["u-table"].cols, S.tables["u-table"].rows);
-    download(new Blob([`# query: ${r.cql} | subcorpus: ${r._ask.subName}\n# periods: ${r.usable_labels.join(" ")}\n${cl}\n\n${ch}\n`], { type: "text/csv" }), "collocate_fluctuation.csv");
+    saveCsv(`${csvNote(r)}# periods: ${r.usable_labels.join(" ")}\n${cl}\n\n${ch}\n`, "collocate_fluctuation.csv");
   });
   $("#cmp-csv").addEventListener("click", exportCmp);
   $("#cmp-by").addEventListener("change", () => { $("#cmp-subcs").hidden = $("#cmp-by").value !== "__subc"; });
@@ -2374,8 +2413,9 @@ function init() {
     $(btn).addEventListener("click", () => {
       const t = S.tables[tbl];
       if (!t) return;
-      const head = tbl === "c-table" && S.collRes ? `# query: ${S.collRes.cql}; CPN (Brezina, McEnery & Wattam 2015): ${S.collRes.cpn}\n` : "";
-      download(new Blob([head + csvOf(t.cols, t.rows)], { type: "text/csv" }), name);
+      const head = tbl === "c-table" ? csvNote(S.collRes, csvBase(S.collRes._ask.unit), `CPN (Brezina, McEnery & Wattam 2015): ${S.collRes.cpn}`)
+        : tbl === "fr-table" ? csvNote(S.freqRes[0], csvBase(S.freqRes[0]._ask.unit)) : kwNote(...S.kwRes);
+      saveCsv(head + csvOf(t.cols, t.rows), name);
     });
   }
   subcBind();

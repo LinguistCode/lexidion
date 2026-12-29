@@ -439,7 +439,7 @@ def test_table_quotes_line_breaks_and_encodings(tmp_path):
     u = documents.read_table(_table(tmp_path, "﻿text,year\nÉté.,2001\n", "bom.csv"))
     assert u["encoding"] == "utf-8" and u["columns"] == ["text", "year"] and u["docs"][0]["paragraphs"] == ["Été."]
     info = documents.inspect_table(p)
-    assert info == {"columns": ["Titre", "Année", "Contenu"], "rows": 2, "empty_rows": 1, "encoding": "cp1252",
+    assert info == {"columns": ["Titre", "Année", "Contenu"], "rows": 2, "empty_rows": 1, "encoding": "Windows-1252",
                     "delimiter": "semicolon", "text_column": "Contenu", "id_column": None, "empty_texts": 0}
 
 

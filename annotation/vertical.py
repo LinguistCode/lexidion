@@ -16,6 +16,7 @@ Format handled
                 attribute (the first present) its file name. A document structure nested in
                 another (Sketch Engine's <archive_file> for each file of an uploaded .zip) is the
                 document, and the outer one's attributes are kept with a prefix (doc.filename).
+  <text ...>    document, when the file has no <doc> (CQPweb's name for it).
   --doc-struct  another structure as the document, e.g. `chapter` for <doc author=".." title="..">
                 <chapter n="1"> ... </chapter> ... </doc>: each chapter is a document; it inherits
                 the attributes of the structures around it under their own names (author, title),
@@ -35,9 +36,11 @@ from pathlib import Path
 from .index_writer import WS_NEWLINE, WS_NONE, WS_SPACE, IndexBuilder
 from .metadata import enrich
 from .tagsets import LANGUAGE, detect_tagset, to_upos
+from .textio import codec, file_encoding
 
-STRUCT_RE = re.compile(r'^<(/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*"[^"]*")*)\s*(/?)>$')
-ATTR_RE = re.compile(r'([\w.:-]+)\s*=\s*"([^"]*)"')
+# attribute values in double or, as XML and CWB also allow, single quotes
+STRUCT_RE = re.compile(r"""^<(/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(/?)>$""")
+ATTR_RE = re.compile(r"""([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 LEMPOS_RE = re.compile(r"^(.+)-([a-z])$")
 DOC_STRUCTS = ("doc", "archive_file")
 PARA_STRUCTS = {"p", "head"}
@@ -94,7 +97,7 @@ def split_tags(line):
 
 def iter_lines(paths):
     for p in paths:
-        with open(p, encoding="utf-8-sig", errors="replace") as f:
+        with open(p, encoding=codec(file_encoding(p)), errors="replace") as f:
             for line in f:
                 for part in split_tags(line.rstrip("\n").rstrip("\r")):
                     yield p, part
@@ -103,10 +106,14 @@ def iter_lines(paths):
 def sniff(paths, n_lines=200_000):
     """Number of columns, whether the third column is lempos, and the tagset, from the first lines."""
     ncols, tags, third, lempos_like, fourth, upos_like, ent, raw = {}, {}, 0, 0, 0, 0, 0, 0
+    structs: dict[str, int] = {}             # structures opened with attributes, <text> with or without
     for i, (_, line) in enumerate(iter_lines(paths)):
         if i >= n_lines:
             break
-        if not line or STRUCT_RE.match(line):
+        m = STRUCT_RE.match(line)
+        if m and not m.group(1) and (m.group(3) or m.group(2) in (*DOC_STRUCTS, "text")):
+            structs[m.group(2)] = structs.get(m.group(2), 0) + 1
+        if not line or m:
             continue
         parts = line.split("\t")
         ncols[len(parts)] = ncols.get(len(parts), 0) + 1
@@ -127,7 +134,10 @@ def sniff(paths, n_lines=200_000):
             # a 4th column of Universal POS: the export of Lexidion Lab (word, tag, lemma, pos ...)
             "pos": fourth > 0 and upos_like == fourth,
             # XML entities and no bare & < >: the file is escaped (Corpus Workbench, cwb-encode -x input)
-            "escaped": ent > 0 and raw == 0}
+            "escaped": ent > 0 and raw == 0,
+            # the structure to take as the document when it is not <doc>, and the others to choose from
+            "doc_struct": "text" if "text" in structs and not any(x in structs for x in DOC_STRUCTS) else None,
+            "structs": [] if any(x in structs for x in (*DOC_STRUCTS, "text")) else sorted(structs)}
 
 
 def parse_columns(spec: str | None, sniffed: dict) -> list[str]:
@@ -238,7 +248,7 @@ class VerticalReader:
                         flush()
                         if stack:
                             stack[-1][2] = True
-                        stack.append([name, {k: html.unescape(v) for k, v in ATTR_RE.findall(attrs)}, False])
+                        stack.append([name, {k: html.unescape(v or w) for k, v, w in ATTR_RE.findall(attrs)}, False])
                         new_sent, glue, after_final = True, False, False
                 elif name == "s":
                     in_s = not closing
@@ -307,7 +317,10 @@ class VerticalReader:
             else:
                 upos = to_upos(self.tagset, tags, lemmas) if self.tagset else ["X"] * (z - a)
             b.add_sentence(d.words[a:z], lemmas, tags, upos, d.spaces[a:z])
-        b.end_doc(enrich(d.meta, self.folder_attr, self.csv_meta, self.filename_dates))
+        # a document known by a number (id="1850") is not a document of that year
+        file = d.meta["file"]
+        dates = self.filename_dates and not (file.isdigit() and file == d.meta.get("id"))
+        b.end_doc(enrich(d.meta, self.folder_attr, self.csv_meta, dates))
 
 
 def language_of(tagset: str | None) -> str | None:

@@ -368,12 +368,14 @@ function mgInspect(kind, input, out) {
         o.textContent = `${r.files} file${r.files > 1 ? "s" : ""} (${fmtBytes(r.bytes)}); columns ${r.columns.join(", ")}; ` +
           (r.tagset ? `tagset ${r.tagset}` + (r.language ? ` (${LANGS[r.language] || r.language})` : "")
             : r.columns.includes("pos") ? "POS column copied" : `tagset not recognised (most frequent tags: ${r.top_tags.join(" ")})`) +
-          (r.escaped ? "; XML entities (&amp; …) decoded" : "");
+          (r.escaped ? "; XML entities (&amp; …) decoded" : "") + (r.encodings.length ? `; not UTF-8: read as ${r.encodings.join(", ")}` : "") +
+          (r.doc_struct ? `. No <doc>: each <${r.doc_struct}> is a document` : "") +
+          (r.structs.length ? `. No <doc> or <text>: each file will be one document, unless you name the structure that is the document (found: ${r.structs.join(", ")})` : "");
         if (!r.tagset && r.columns.includes("tag") && !r.columns.includes("pos")) o.classList.add("bad");
         if (!$("#mg-name").value) $("#mg-name").value = (path.split(/[\\/]/).filter(Boolean).pop() || "").replace(/\.(vert|vrt|vertical|txt|tsv)$/i, "");
       } else if (kind === "table") {
         const cols = r.columns;
-        o.textContent = `${fmtInt(r.rows)} row${r.rows === 1 ? "" : "s"} (${r.encoding === "cp1252" ? "Windows-1252" : "UTF-8"}, ${r.delimiter}-separated); columns: ${cols.join(", ")}` +
+        o.textContent = `${fmtInt(r.rows)} row${r.rows === 1 ? "" : "s"} (${r.encoding}, ${r.delimiter}-separated); columns: ${cols.join(", ")}` +
           (r.empty_texts ? `. ${fmtInt(r.empty_texts)} row${r.empty_texts === 1 ? " has" : "s have"} no text and will be skipped` : "");
         $("#mg-text-col").replaceChildren(...cols.map(c => el("option", { value: c }, c)));
         $("#mg-text-col").value = r.text_column;
@@ -388,7 +390,7 @@ function mgInspect(kind, input, out) {
           `. Written by Lexidion Lab ${r.app_version || "?"}${r.created ? ` on ${r.created.slice(0, 10)}` : ""}; ${fmtBytes(r.bytes)} once unpacked.`;
         if (!$("#mg-name").value) $("#mg-name").value = r.name || "";
       } else {
-        o.textContent = r.has_file ? `${fmtInt(r.rows)} rows; columns: ${r.columns.join(", ")}`
+        o.textContent = r.has_file ? `${fmtInt(r.rows)} rows (${r.encoding}, ${r.delimiter}-separated); columns: ${r.columns.join(", ")}`
           : `No "file" column (columns: ${r.columns.join(", ") || "none"}): the first row must name the columns, one of them "file".`;
         if (!r.has_file) o.classList.add("bad");
       }

@@ -641,6 +641,8 @@ function syncAnalysisControls() {
   if (k === "time") opts = (I?.time_attrs || []).map(a => el("option", { value: a }, attrLabel(a)));
   by.replaceChildren(...opts);
   if ([...by.options].some(o => o.value === prev)) by.value = prev;
+  by.onchange = k === "time" ? () => fillBins($("#ca-bin"), attrOf(by.value), numText, "5") : null;
+  if (k === "time") fillBins($("#ca-bin"), attrOf(by.value), numText, "5");
 }
 async function runAnalysis() {
   const P = CD.proj;
