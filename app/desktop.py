@@ -330,7 +330,7 @@ def main(argv=None):
     shown = stop.is_set()                 # quit before the window opened: open nothing
     if not a.browser and not shown:
         try:
-            code, shown = run_window(url, cfg, server_app, stop_server, a.self_test)
+            code, shown = run_window(url, cfg, server_app, stop_server, stop, a.self_test)
         except Exception:  # noqa: BLE001 - no usable web view: fall back to the browser
             log.error("window failed, falling back to the browser:\n%s", traceback.format_exc())
             if a.self_test:
@@ -363,8 +363,9 @@ def run_at_exit(funcs) -> int:
     return 0
 
 
-def run_window(url: str, cfg: Path, server_app, stop_server, self_test: bool):
-    """Show the app in a pywebview window until it is closed. Returns (exit code, shown)."""
+def run_window(url: str, cfg: Path, server_app, stop_server, stop, self_test: bool):
+    """Show the app in a pywebview window until it is closed. Returns (exit code, shown).
+    stop: set when the server is told to stop."""
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True                 # CSV exports: a Save dialog
@@ -393,6 +394,9 @@ def run_window(url: str, cfg: Path, server_app, stop_server, self_test: bool):
 
     def on_start():
         result["shown"] = True
+        # a Quit received while the window was being opened has stopped the server only: close the
+        # window too, or it would stay open on a dead server (nothing to do once it is closed)
+        threading.Thread(target=lambda: (stop.wait(), window.destroy()), name="quit", daemon=True).start()
         enable_context_menu(window)
         if self_test:
             result["code"] = check_window(window)
