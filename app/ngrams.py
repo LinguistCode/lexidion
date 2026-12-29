@@ -206,19 +206,28 @@ def doc_counts(g, doc, n_docs):
     return u // n_docs, u % n_docs, cnt
 
 
-def ngram_cql(attr: str, items: list[str], k: int, within_s: bool, unit: str) -> str:
+# the tokens of a counting unit in CQL (Corpus.unit_masks). Letters only: a word made of letters, or
+# with a part between hyphens made of letters
+UNIT_CQL = {"words": 'pos!="PUNCT|SYM|SPACE"', "nopunctnum": 'pos!="PUNCT|SYM|SPACE|NUM"',
+            "alpha": r'word="([^-]+-)*[^\W\d_]+(-[^-]+)*"'}
+
+
+def ngram_cql(attr: str, items: list[str], k: int, within_s: bool, unit: str, mixed=()) -> str:
     """A CQL query that finds the places of an n-gram (for its concordance). Contiguous n-grams:
     the items in sequence; skip-grams: up to k tokens of the unit between consecutive items, and
-    a global condition on the total span. With `within s` when n-grams stay in sentences."""
+    a global condition on the total span. With `within s` when n-grams stay in sentences.
+    mixed: the items that also occur as tokens outside the unit (a word tagged as a number or a
+    symbol in places), which need the condition of the unit to give the lines counted."""
+    cond = UNIT_CQL.get(unit)
+
     def tok(x):
-        return '[%s=="%s"]' % (attr, x.replace("\\", "\\\\").replace('"', '\\"'))
+        return '[%s=="%s"%s]' % (attr, x.replace("\\", "\\\\").replace('"', '\\"'),
+                                 f" & {cond}" if cond and x in mixed else "")
     n = len(items)
     if k == 0 or n == 1:
         q = " ".join(tok(x) for x in items)
     else:
-        excl = {"words": "PUNCT|SYM|SPACE", "alpha": "PUNCT|SYM|SPACE|NUM",
-                "nopunctnum": "PUNCT|SYM|SPACE|NUM"}.get(unit)
-        gap = (f'[pos!="{excl}"]' if excl else "[]") + f"{{0,{k}}}"
+        gap = f"[{cond or ''}]{{0,{k}}}"
         if n == 2:
             q = f"{tok(items[0])} {gap} {tok(items[1])}"
         else:

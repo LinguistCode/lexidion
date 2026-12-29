@@ -15,7 +15,9 @@ The table at the top lists your corpora: number of tokens and documents, annotat
 *spaCy en_core_web_sm*), language, date of the build, size on disk and **Fast search** (whether the
 corpus has an inverted index). For each corpus:
 
-- **Open** makes it the current corpus (the corpus selector in the top bar does the same).
+- **Open** makes it the current corpus (the corpus selector in the top bar does the same). In a
+  browser, each window or tab keeps its own corpus, subcorpus and query, so two of them can show
+  two corpora; a new one starts with those used last.
 - **Archive** downloads the corpus as one `.zip` file, to import it on another computer (see
   [From an archive](#from-an-archive)).
 - **Rename** changes the name shown in the application. The folder on disk keeps its name.

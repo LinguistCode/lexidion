@@ -15,13 +15,14 @@ function groupOptions(sel, max = 40, withNone = true) {
 }
 async function lexEnter(p) {
   if (LX.builtFor !== S.corpus) {
-    LX.builtFor = S.corpus; LX.res = null; LX.thes = null;
-    $("#th-csv").disabled = true; $("#lx-groups-card").hidden = true;
-    for (const id of ["#lx-summary", "#lx-stats", "#lx-top", "#lx-groups", "#th-out", "#th-summary"]) $(id).replaceChildren();
+    LX.builtFor = S.corpus;
+    lexDrop(); thesClear();
   }
   groupOptions($("#lx-by"));
   groupOptions($("#th-by"), 12);
   if (p === "lex") await loadLexicons();
+  if (p === "lex" && LX.res && (outdated(LX.res) || LX.res.unit !== unit())) runLex();
+  if (p === "thes" && outdated(LX.thes)) runThes(LX.thes.lemma);
   if (p === "thes" && !$("#th-lemma").value && S.q?.text && /^[\w'-]+$/.test(S.q.text.trim())) $("#th-lemma").value = S.q.text.trim();
 }
 
@@ -30,7 +31,7 @@ async function loadLexicons(selectId) {
   try { LX.list = (await api("/api/lexicons")).lexicons; } catch (e) { showError(e.message); return; }
   const sel = $("#lx-lex");
   sel.replaceChildren(...LX.list.map(l => el("option", { value: l.id }, `${l.name} (${Object.keys(l.categories).length} categor${Object.keys(l.categories).length === 1 ? "y" : "ies"})`)));
-  const want = selectId || store.get("lex.cur", null);
+  const want = selectId || ownStore.get("lex.cur", null);
   if (LX.list.some(l => l.id === want)) sel.value = want;
   $("#lx-empty").hidden = LX.list.length > 0;
   $("#lx-main").hidden = !LX.list.length;
@@ -40,10 +41,16 @@ async function loadLexicons(selectId) {
 }
 // the results and the edit form belong to one category of one lexicon: not shown under another
 function lexClear() {
-  LX.res = null; LX.editing = null;
+  lexDrop();
+  LX.editing = null;
+  $("#lx-form").hidden = true;
+}
+// the results only
+function lexDrop() {
+  LX.res = null;
   RUN.lex = (RUN.lex || 0) + 1;
-  for (const x of ["#lx-summary", "#lx-stats", "#lx-top", "#lx-groups", "#lx-stop"]) $(x).replaceChildren();
-  $("#lx-groups-card").hidden = $("#lx-form").hidden = true;
+  emptied("lx-summary", "lx-stats", "lx-top", "lx-groups", "lx-stop");
+  $("#lx-groups-card").hidden = true;
   for (const x of ["#lx-kwic", "#lx-cmp", "#lx-time", "#lx-stop-add"]) $(x).disabled = true;
 }
 function lexChanged() {
@@ -52,7 +59,7 @@ function lexChanged() {
 }
 function selectLexicon(id) {
   LX.cur = LX.list.find(l => l.id === id);
-  store.set("lex.cur", id);
+  ownStore.set("lex.cur", id);
   const cs = $("#lx-catsel"), prev = cs.value;
   const cats = Object.keys(LX.cur.categories);
   cs.replaceChildren(...cats.map(c => el("option", { value: c }, `${c} (${fmtInt(LX.cur.categories[c])} words)`)));
@@ -74,7 +81,7 @@ async function runLex() {
     res._ask = q; res._lid = lid;
     LX.res = res;
     renderLex();
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, lexDrop); }
 }
 function renderLex() {
   const r = LX.res;
@@ -153,6 +160,8 @@ function openLexForm(edit) {
     }).catch(e => { if (LX.editing === ed) showError(e.message); });
   } else { $("#lx-name").value = ""; $("#lx-words").value = ""; }
 }
+const skippedNote = n => n === 1 ? "1 multi-word entry was left out (only single words are matched)."
+  : `${fmtInt(n)} multi-word entries were left out (only single words are matched).`;
 async function saveLexForm() {
   const words = $("#lx-words").value.split(/[\n,;]/).map(w => w.trim()).filter(Boolean);
   try {
@@ -162,18 +171,24 @@ async function saveLexForm() {
       const r = await api("/api/lexicons", { name, text: words.join("\n") });
       $("#lx-form").hidden = true;
       await loadLexicons(r.id);
+      if (r.skipped) showError(skippedNote(r.skipped));
     } else {
       const ed = LX.editing, cat = $("#lx-cat").value.trim() || ed.cat;
-      await api(`/api/lexicons/${ed.lid}/category`, { category: cat, words }, "PUT");
+      const r = await api(`/api/lexicons/${ed.lid}/category`, { category: ed.cat, name: cat, words }, "PUT");
       $("#lx-form").hidden = true;
       await loadLexicons(ed.lid);
       if ([...$("#lx-catsel").options].some(o => o.value === cat)) $("#lx-catsel").value = cat;
       lexClear();                                 // the words changed
+      if (r.skipped) showError(skippedNote(r.skipped));
     }
   } catch (e) { showError(e.message); }
 }
 
 // ------------------------------------------------------------------ similar words
+function thesClear() {
+  LX.thes = null;
+  emptied("th-out", "th-summary"); $("#th-csv").disabled = true;
+}
 async function runThes(lemma) {
   if (lemma) $("#th-lemma").value = lemma;
   const l = $("#th-lemma").value.trim();
@@ -190,7 +205,7 @@ async function runThes(lemma) {
     res._ask = q;
     LX.thes = res;
     renderThes();
-  } catch (e) { if (live()) { $("#th-summary").replaceChildren(); showError(e.message); } }
+  } catch (e) { if (live()) runFailed(e, thesClear); }
 }
 function renderThes() {
   const r = LX.thes, G = r.groups;
@@ -233,7 +248,7 @@ function exportThes() {
     try {
       const r = await api("/api/lexicons/upload?name=" + encodeURIComponent(f.name.replace(/\.[^.]+$/, "")), fd);
       await loadLexicons(r.id);
-      if (r.skipped) showError(`${r.skipped} multi-word entries were left out (only single words are matched).`);
+      if (r.skipped) showError(skippedNote(r.skipped));
     } catch (err) { showError(err.message); }
     e.target.value = "";
   });

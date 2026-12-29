@@ -29,7 +29,7 @@ function subcChanged() {
 }
 function setSubc(v) {
   for (const id of ["#subc", "#subc-form"]) $(id).value = v;
-  store.set("subc." + S.corpus, v);
+  ownStore.set("subc." + S.corpus, v);
   if (S.page === "subc" && S.info) renderSubcTable();
 }
 function refreshSubcLists() {

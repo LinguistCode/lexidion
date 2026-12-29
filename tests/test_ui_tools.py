@@ -268,6 +268,133 @@ def test_the_tree_of_many_points_is_drawn_from_its_top(page):
     assert n == [60, 59, 59, 60, 1500, 117, 1499]
 
 
+# ------------------------------------------------------------------ how the pages behave
+BAD = "setQuery({ qtype: 'cql', text: '[lemma=' }, { history: false })"
+FAIL = [("runFreq()", BAD, "#fr-table", "#fr-csv"), ("runColl()", BAD, "#c-table", "#c-csv"),
+        ("runCollGroups()", BAD, "#cg-table", "#cg-csv"),
+        ("runCmp()", BAD, "#cmp-pairs", "#cmp-csv"), ("runTime()", BAD, "#t-table", "#t-csv"),
+        ("runWl()", "$('#wl-regex').value = '('", "#wl-table", "#wl-csv"),
+        ("runKw()", "$('#kw-regex').value = '('", "#kw-table", "#kw-csv"),
+        ("runDiv()", "$('#dv-win').value = 1", "#dv-docs", "#dv-csv"),
+        ("runCa()", "$('#cor-min').value = 1e9", "#cor-summary", "#cor-csv"),
+        ("runComp()", "$('#pt-lemma').value = 'zzzz'", "#pt-table", "#pt-csv")]
+
+
+@pytest.mark.parametrize("run, spoil, table, csv", FAIL, ids=[f[0] for f in FAIL])
+def test_a_run_that_fails_leaves_no_earlier_result(page, run, spoil, table, csv):
+    _query(page)
+    page.evaluate("""a => { $('#pt-lemma').value = 'fear'; $('#cmp-by').value = $('#cg-by').value = 'attr:speaker';
+        $('#cmp-boot').selectedIndex = 0; $('#kw-focus').value = a; $('#kw-p').value = 1; $('#cor-min').value = 1; }""", page.ids["Speaker A"])
+    page.evaluate(run)
+    _settled(page)
+    assert page.text_content(table) != "" and page.text_content("#error") == ""
+    assert not page.is_disabled(csv)
+    page.evaluate(spoil)
+    page.evaluate(run)
+    _settled(page)
+    assert page.text_content("#error") != ""
+    assert page.text_content(table) == "" and page.is_disabled(csv)
+    assert page.errors and all("40" in e or "42" in e for e in page.errors)
+    page.errors.clear()                                       # the refusal asked for
+
+
+def test_lines_of_another_subcorpus_do_not_stay_after_an_error(page):
+    _query(page)
+    page.evaluate("runKwic(1)")
+    assert page.is_visible("#kwic-results-view")
+    page.route("**/api/kwic", lambda r: r.fulfill(status=400, content_type="application/json", body='{"detail": "refused"}'))
+    page.evaluate("runKwic(1)")                               # the same lines asked again: they stay
+    assert page.is_visible("#kwic-results-view") and page.text_content("#error") == "refused"
+    page.evaluate("id => { setSubc(id); return runKwic(1); }", page.ids["Early"])
+    assert page.is_visible("#kwic-form-view") and page.text_content("#error") == "refused"
+    page.errors.clear()
+
+
+def test_minimum_frequency_comes_back_with_single_items(page):
+    size = lambda n: page.evaluate("n => { $('#wl-n').value = n; $('#wl-n').dispatchEvent(new Event('change')); return $('#wl-min').value; }", n)  # noqa: E731
+    page.evaluate("setPage('wl')")
+    _settled(page)
+    page.fill("#wl-min", "1")
+    assert [size("2"), size("3"), size("1")] == ["2", "2", "1"]
+    size("2")
+    page.fill("#wl-min", "2")                                 # typed: kept
+    assert size("1") == "2"
+    page.fill("#wl-min", "5")
+    assert [size("2"), size("1")] == ["5", "5"]
+
+
+def test_lexicons_similar_words_and_patterns_follow_the_subcorpus(site, page):
+    lid = _api(site, "/api/lexicons", {"name": "follow", "text": "fear\nwar"})["id"]
+    a = page.ids["Speaker A"]
+    page.evaluate("lid => { ownStore.set('lex.cur', lid); setPage('lex'); }", lid)
+    _settled(page)
+    page.evaluate("$('#lx-by').value = ''; $('#lx-by').dataset.touched = '1'; runLex()")
+    whole = page.text_content("#lx-summary")
+    page.select_option("#subc", a)
+    page.wait_for_function("$('#lx-summary').textContent.includes('Speaker A')")
+    assert page.text_content("#lx-summary") != whole
+    page.select_option("#unit", "words")
+    page.wait_for_function("LX.res.unit === 'words'")
+    page.evaluate("setPage('pat'); $('#pt-by').value = $('#ps-by').value = 'year'; $('#pt-lemma').value = 'fear'; $('#ps-nouns').value = 'fear'")
+    page.evaluate("Promise.all([runComp(), runShell()])")
+    page.evaluate("setPage('thes'); $('#th-lemma').value = 'fear'; $('#th-min').value = 5; $('#th-by').value = ''")
+    page.evaluate("runThes()")
+    assert page.evaluate("LX.thes._ask.sub") == a
+    page.select_option("#subc", "")
+    page.wait_for_function("LX.thes._ask.sub === null")
+    for p, res in (("pat", "PT.comp"), ("pat", "PT.shell"), ("lex", "LX.res")):   # changed on another page
+        page.evaluate("p => setPage(p)", p)
+        page.wait_for_function(res + "._ask.sub === null")
+    _settled(page)
+
+
+def test_a_lexicon_category_is_renamed_and_its_multi_word_entries_reported(site, page):
+    lid = _api(site, "/api/lexicons", {"name": "names", "text": "fear\tone\nwar\ttwo"})["id"]
+    page.evaluate("lid => { ownStore.set('lex.cur', lid); setPage('lex'); }", lid)
+    _settled(page)
+    page.select_option("#lx-catsel", "one")
+    page.click("#lx-edit")
+    page.wait_for_function("!$('#lx-save').disabled")
+    page.fill("#lx-cat", "first")
+    page.fill("#lx-words", "fear\nice cream")
+    page.click("#lx-save")
+    page.wait_for_function("$('#error').textContent !== ''")
+    assert page.text_content("#error") == "1 multi-word entry was left out (only single words are matched)."
+    assert page.eval_on_selector_all("#lx-catsel option", "os => os.map(o => o.value)") == ["first", "two"]
+    assert page.input_value("#lx-catsel") == "first"
+    page.click("#lx-new")
+    page.fill("#lx-name", "typed")
+    page.fill("#lx-words", "fear, ice cream, old age")
+    page.click("#lx-save")
+    page.wait_for_function("$('#error').textContent.startsWith('2 multi-word entries')")
+
+
+def test_two_windows_keep_their_own_corpus(site, page):
+    page.evaluate("id => { setSubc(id); }", page.ids["Early"])
+    _query(page, "fear")
+    other = page.context.new_page()
+    other.goto(site + "/#dash")
+    other.wait_for_load_state("networkidle")
+    assert other.evaluate("S.corpus") == "rand"               # a new window starts with the last one used
+    other.select_option("#corpus", "hand")
+    other.wait_for_function("S.info?.id === 'hand' || S.info?.name === 'Hand corpus'")
+    other.evaluate("setQuery({ qtype: 'simple', text: 'the' })")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("[S.corpus, $('#subc').value, S.q.text]") == ["rand", page.ids["Early"], "fear"]
+    other.reload()
+    other.wait_for_load_state("networkidle")
+    assert other.evaluate("[S.corpus, S.q.text]") == ["hand", "the"]
+
+
+@pytest.mark.parametrize("address", ["nothing", "a/b", "%20x", "1.2:3"])
+def test_an_unknown_address_opens_the_dashboard(site, page, address):
+    p = page.context.new_page()
+    p.goto(site + "/#" + address)
+    p.wait_for_function("S.page")
+    assert p.evaluate("[S.page, location.hash, $('#error').textContent]") == ["dash", "#dash", ""]
+
+
 # last: serve() replaces the module that the server of `site` runs
 def test_the_corpora_page_is_filled_when_its_script_comes_last(browser, tmp_path):  # noqa: F811
     """The list of corpora is answered before manage.js is there: the first-run page stayed empty."""

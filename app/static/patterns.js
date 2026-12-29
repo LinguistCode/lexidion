@@ -8,10 +8,7 @@ const PT = { comp: null, shell: null, dup: null, builtFor: null };
 function patEnter(p) {
   if (PT.builtFor !== S.corpus) {
     PT.builtFor = S.corpus;
-    PT.comp = PT.shell = PT.dup = null;
-    for (const id of ["#pt-table", "#ps-table", "#du-out", "#pt-summary", "#ps-summary", "#du-summary", "#pt-stats"]) $(id).replaceChildren();
-    $("#du-actions").hidden = true;
-    $("#pt-csv").disabled = $("#ps-csv").disabled = true;
+    compClear(); shellClear(); dupClear();
   }
   const attrs = groupAttrs(40), def = S.info?.default_group;
   for (const id of ["#pt-by", "#ps-by"]) {
@@ -22,9 +19,23 @@ function patEnter(p) {
   }
   if (p === "pat" && !$("#pt-lemma").value && S.q?.text && /^[\w'-]+$/.test(S.q.text.trim())) $("#pt-lemma").value = S.q.text.trim();
   if (p === "dup") renderExclusions(null);
+  if (p === "pat" && outdated(PT.comp) && $("#pt-lemma").value.trim()) runComp();
+  if (p === "pat" && outdated(PT.shell) && $("#ps-nouns").value.trim()) runShell();
 }
 
 // ------------------------------------------------------------------ what follows a word
+function compClear() {
+  PT.comp = null;
+  emptied("pt-table", "pt-summary", "pt-stats"); $("#pt-csv").disabled = true;
+}
+function shellClear() {
+  PT.shell = null;
+  emptied("ps-table", "ps-summary"); $("#ps-csv").disabled = true;
+}
+function dupClear() {
+  PT.dup = null;
+  emptied("du-out", "du-summary"); $("#du-actions").hidden = true;
+}
 async function runComp() {
   const lemma = $("#pt-lemma").value.trim();
   if (!lemma) { showError("Type a lemma."); return; }
@@ -38,7 +49,7 @@ async function runComp() {
     res._ask = q;
     PT.comp = res;
     renderComp();
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, compClear); }
 }
 function renderComp() {
   const res = PT.comp, G = res.groups || [];
@@ -106,7 +117,7 @@ async function runShell() {
     res._ask = q;
     PT.shell = res;
     renderShell();
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, shellClear); }
 }
 function renderShell() {
   const res = PT.shell, G = res.groups || [];
@@ -155,7 +166,7 @@ async function runDup() {
     if (!live()) return;
     PT.dup = res;
     renderDup();
-  } catch (e) { if (live()) { $("#du-summary").replaceChildren(); showError(e.message); } }
+  } catch (e) { if (live()) runFailed(e, dupClear); }
 }
 const KIND = { exact: "Exact copies", near: "Near-identical", overlap: "Overlap" };
 function renderDup() {

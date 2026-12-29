@@ -110,15 +110,27 @@ class LexiconStore:
             self.save(lex)
         return lex
 
-    def set_category(self, lid, category, words):
-        cats, _ = parse_lexicon("\n".join(words), category)
+    def set_category(self, lid, category, words, name=None):
+        """Replace the words of a category (no words: the category is removed), or add a new one.
+        name: its new name, which its excluded words follow. Returns (lexicon, number of multi-word
+        entries left out)."""
+        name = (name or "").strip() or category
+        cats, skipped = parse_lexicon("\n".join(words), name)
+        new = cats.get(name, [])
+        if skipped and not new:
+            raise ValueError("Only multi-word entries: a word list matches single words.")
         with _lock:                    # two changes at once must not lose one another
             lex = self.load(lid)
-            lex["categories"][category] = cats.get(category, [])
-            if not lex["categories"][category]:
-                lex["categories"].pop(category)
+            if name != category:
+                if name in lex["categories"]:
+                    raise ValueError(f"This lexicon already has a category “{name}”.")
+                for part in ("categories", "stop"):      # same place in the list
+                    lex[part] = {name if k == category else k: v for k, v in lex.get(part, {}).items()}
+            lex["categories"][name] = new
+            if not new:
+                lex["categories"].pop(name)
             self.save(lex)
-        return lex
+        return lex, skipped
 
     def set_stop(self, lid, category, add=None, remove=None):
         with _lock:
