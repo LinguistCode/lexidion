@@ -391,7 +391,8 @@ def test_two_windows_keep_their_own_corpus(site, page):
 def test_an_unknown_address_opens_the_dashboard(site, page, address):
     p = page.context.new_page()
     p.goto(site + "/#" + address)
-    p.wait_for_function("S.page")
+    p.wait_for_selector("#page-dash.on")                      # S.page is "dash" before the first page is set
+    p.wait_for_function("S.info && location.hash === '#dash'")
     assert p.evaluate("[S.page, location.hash, $('#error').textContent]") == ["dash", "#dash", ""]
 
 
