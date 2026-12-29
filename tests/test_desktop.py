@@ -235,3 +235,26 @@ def test_first_start_after_the_rename(tmp_path):
             p.kill()
     log = (new / "logs" / "app.log").read_text("utf-8")
     assert log.startswith("old log\n") and "per-user folder moved from" in log
+
+
+def test_quit_while_the_window_opens_closes_it(tmp_path, monkeypatch):
+    """A Quit accepted before the window exists stops the server; the window must not stay open
+    without it (the process kept running, and Windows could not remove its files)."""
+    import threading
+    import types
+
+    from app import desktop
+    stop, gone = threading.Event(), threading.Event()
+    hook = type("Hook", (), {"__iadd__": lambda self, f: self})
+    window = types.SimpleNamespace(events=types.SimpleNamespace(closing=hook(), closed=hook()), destroy=gone.set)
+    closed = []
+
+    def start(func, **kw):                        # the loop of the window, until it is closed
+        func()
+        closed.append(gone.wait(10))
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(settings={}, create_window=lambda *a, **k: window, start=start))
+    monkeypatch.setattr(desktop, "enable_context_menu", lambda w: None)
+    server_app = types.SimpleNamespace(app=types.SimpleNamespace(state=types.SimpleNamespace()))
+    threading.Timer(0.2, stop.set).start()        # stop_server, called by the early Quit
+    assert desktop.run_window("http://x/", tmp_path, server_app, stop.set, stop, False) == (0, True)
+    assert closed == [True]

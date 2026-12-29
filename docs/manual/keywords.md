@@ -23,7 +23,8 @@ single items or of n-grams and skip-grams (key n-grams).
    [Subcorpora](subcorpora.md)).
 3. **Reference corpus**: the *rest of the corpus*, *another subcorpus*, *another corpus* (and
    optionally one of its subcorpora), or an *imported frequency list* (**Upload**).
-4. Set the options and click **Go**. **P** opens the concordance of an item in the focus corpus.
+4. Set the options and click **Go**. **P** opens the concordance of an item in the focus corpus,
+   with the tokens that **Count** takes ([Word list](word-list.md#the-concordance-of-a-row)).
 
 ![Keywords of Obama against Bush](../../app/static/manual/img/keywords.webp)
 

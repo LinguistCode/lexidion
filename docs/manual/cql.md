@@ -104,6 +104,8 @@ The attribute names are those of your corpus (see [Corpus info](metadata.md#corp
 attributes in one `<doc …/>` must all match, and so must several `within <doc …/>` clauses, on the
 same attribute too: `within <doc year="20.*"/> within <doc year=".*1"/>` keeps 2001, 2011… A name
 that contains a space or another special character goes in quotes: `<doc "text type"="novel"/>`.
+When several documents have the same file name, `within <doc file="debate\.txt #2"/>` takes the
+second of them in corpus order, and `within <doc file="debate\.txt"/>` all of them.
 Both clauses can be combined: `… within s within <doc president="Bush"/>`.
 
 ### Not within

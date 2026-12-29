@@ -43,7 +43,7 @@ page (*key n-grams*).
 | **Skipped tokens** | n-grams only: 0 = contiguous (default); up to 1, 2 or 3 tokens may separate the items of an n-gram, in total (see [Skip-grams](#skip-grams)) |
 | **within sentence** | n-grams only: an n-gram may not cross a sentence boundary (on by default). N-grams never cross a document boundary |
 | **Count** | which tokens are listed and counted in the size $N$: all tokens, words (no punctuation; default), words without numbers, letters only. A token outside this choice is not listed, and an n-gram cannot contain it or skip over it. This setting is independent of the top bar |
-| **Min. frequency** | items or n-grams less frequent are not listed (default 1; at least 2 for n-grams) |
+| **Min. frequency** | items or n-grams less frequent are not listed (default 1; at least 2 for n-grams: a 1 becomes 2, and 1 again when you return to single items) |
 | **Min. range** | items or n-grams found in fewer documents are not listed (default 1) |
 | **Sort by** | frequency (default), range, DP (most even first), Juilland's D (most even first), ARF, or item (alphabetical). Ties are sorted by frequency, then alphabetically |
 | **Item filter** | a regular expression that the whole item must match; for an n-gram, the items separated by one space: `of .*` lists the n-grams that start with *of*, `.* fear .*` those with *fear* neither first nor last |
@@ -147,9 +147,17 @@ the first and the last item limits the total gap:
 1:[lc=="make"] [pos!="PUNCT|SYM|SPACE"]{0,1} 2:[lc=="sure"] [pos!="PUNCT|SYM|SPACE"]{0,1} 3:[lc=="that"] & distance(1, 3) <= 3 within s
 ```
 
-The concordance then has as many lines as the frequency. With **Count › letters only**, the gap
-condition cannot express "letters only" exactly, and the concordance of a skip-gram can have a few
-lines more or fewer.
+An item can also have tokens that **Count** leaves out: *may* is a word, and in some places it may be
+tagged as a number or a symbol. The query of such an item says which of its tokens are counted:
+
+| **Count** | Condition added |
+|---|---|
+| words | `pos!="PUNCT|SYM|SPACE"` |
+| words without numbers | `pos!="PUNCT|SYM|SPACE|NUM"` |
+| letters only | `word="([^-]+-)*[^\W\d_]+(-[^-]+)*"` (at least one part between hyphens is made of letters) |
+
+The concordance then has as many lines as the frequency. One exception: characters such as *²* and
+*½* are not letters, but the condition for *letters only* cannot tell them from letters.
 
 ## Limits and pitfalls
 

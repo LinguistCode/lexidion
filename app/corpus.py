@@ -130,6 +130,7 @@ class Corpus:
         self.inv = InvertedIndex(idx, self.N, {a: len(self._lex[a]) for a in self.attrs})
         self.matcher = Matcher(self)
         self.lock = threading.RLock()
+        self._outside = {}
         self._hits_cache = LRU(24)
         self._tokmask_cache = LRU(12)
         self._freq_cache = LRU(24)
@@ -1010,6 +1011,8 @@ class Corpus:
         return {"doc_ids": ids, "lines": int(len(s)), "sample": smp}
 
     def doc_mask(self, sid, extra_filters: dict | None = None) -> np.ndarray:
+        """Documents of a subcorpus that match regexes on their attributes. When several documents
+        have the same file name, `file` also takes the name of one of them, "file #n" (excl_key)."""
         m = ~self.excluded
         if sid and sid != "all":
             m = m & self._subc_mask(sid)[0]
@@ -1018,7 +1021,9 @@ class Corpus:
                 r = re.compile(rx)
             except re.error as ex:
                 raise CQLError(f"Invalid regex in <doc {k}=...>: {ex}") from None
-            m &= np.array([r.fullmatch(str(d.get(k, ""))) is not None for d in self.docs])
+            m &= np.array([r.fullmatch(str(d.get(k, ""))) is not None
+                           or (k == "file" and "#" in rx and r.fullmatch(self.excl_key(i)) is not None)
+                           for i, d in enumerate(self.docs)])
         return m
 
     def token_mask(self, sid) -> np.ndarray:
@@ -1529,7 +1534,7 @@ class Corpus:
             for k, c in zip(key[0].tolist(), key[1].tolist()):
                 per_doc.setdefault(k // self.ROW_BINS, []).append([k % self.ROW_BINS, c])
             for i in order:
-                rows.append({"value": self.docs[i]["file"], "doc": int(i), "meta": self.docs[i],
+                rows.append({"value": self.docs[i]["file"], "name": self.excl_key(i), "doc": int(i), "meta": self.docs[i],
                              "hits": int(hits_per_doc[i]), "size": int(ud[i]),
                              "pm": hits_per_doc[i] / ud[i] * 1e6 if ud[i] else 0.0,
                              "bins": per_doc.get(int(i), [])})
@@ -1633,9 +1638,25 @@ class Corpus:
                "dp_norm": None if t["dp_norm"] is None else float(t["dp_norm"][i]),
                **{k: None if t[k] is None else _fin(t[k][i]) for k in ("sd", "cv", "juilland_d")},
                "arf": float(t["arf"][i])}
-        items = [self._lex[t["attr"]][int(x)] for x in t["ids"][i]]
-        row["cql"] = ngrams.ngram_cql(t["attr"], items, t["skip"], t["within_s"], t["unit"])
+        row["cql"] = self.item_cql(t["attr"], t["ids"][i], t["skip"], t["within_s"], t["unit"])
         return row
+
+    def item_cql(self, attr, ids, skip, within_s, unit):
+        """The query that gives the lines counted for an item or an n-gram (ids in the lexicon of
+        attr): in the counting unit, when some tokens of an item are outside it."""
+        lex, out = self._lex[attr], self._outside_unit(attr, unit)
+        return ngrams.ngram_cql(attr, [lex[int(x)] for x in ids], skip, within_s, unit,
+                                () if out is None else {lex[int(x)] for x in ids if out[x]})
+
+    def _outside_unit(self, attr, unit):
+        """For each item of attr: does it have tokens outside the counting unit? None = never."""
+        um = self.unit_masks[unit]
+        if um is None:
+            return None
+        out = self._outside.get((attr, unit))
+        if out is None:
+            out = self._outside[(attr, unit)] = np.bincount(self._cols[attr][~um], minlength=len(self._lex[attr])) > 0
+        return out
 
     def wordlist(self, sid=None, attr="lc", unit="words", n=1, skip=0, within_s=True, min_freq=1, min_range=1,
                  item_regex="", sort="freq", page=1, page_size=100):
@@ -1947,7 +1968,7 @@ class Corpus:
         st = stats.keyness(a[idx], b[idx], c, d, sm_n)
         order, j, n_tests, alpha = self._key_select(st, a[idx], b[idx], min_freq, p_max, bonferroni, direction,
                                                     sort, limit)
-        rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
+        rows = [{"item": lex[idx[k]], "cql": self.item_cql(attr, [idx[k]], 0, False, unit), "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
                  **{name: float(v[k]) for name, v in st.items()}} for k in order]
         if rows:  # ARF of each item in the focus corpus
             keep = self.token_mask(focus)
@@ -2063,7 +2084,7 @@ class Corpus:
             t = cand[k]
             r = {"item": strings[k], "focus": int(a[t]), "ref": int(b[t]),
                  **{name: float(v[k]) for name, v in st.items()},
-                 "cql": ngrams.ngram_cql(attr, [lex[int(x)] for x in ids[k]], skip, within_s, unit)}
+                 "cql": self.item_cql(attr, ids[k], skip, within_s, unit)}
             if basis == "texts":
                 r.update(focus_tokens=int(fa_occ[t]), ref_tokens=int(fb_occ[t]),
                          pct_focus=a[t] / c * 100, pct_ref=b[t] / d * 100)
@@ -2135,7 +2156,7 @@ class Corpus:
         st = stats.keyness(a[idx], b[idx], c, d, sm_n)
         order, j, n_tests, alpha = self._key_select(st, a[idx], b[idx], min_freq, p_max, bonferroni, direction,
                                                     sort, limit)
-        rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
+        rows = [{"item": lex[idx[k]], "cql": self.item_cql(attr, [idx[k]], 0, False, unit), "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
                  "focus_tokens": int(fa[idx[k]]), "ref_tokens": int(fb[idx[k]]),
                  "pct_focus": a[idx[k]] / c * 100, "pct_ref": b[idx[k]] / d * 100,
                  **{name: float(v[k]) for name, v in st.items()}} for k in order]
@@ -2841,8 +2862,10 @@ class Corpus:
 
     def collocations_by_group(self, cql, sid=None, default_attr="word", flt=None, attr="lemma", left=5, right=5,
                               within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice", top_n=30,
-                              group_attr=None, group_subcorpora=None, unit="tokens", p_max=0.05, expected="ske"):
-        """Collocates of one node in several groups of documents, side by side, and the collocates
+                              group_attr=None, group_subcorpora=None, unit="tokens", p_max=0.05, expected="ske",
+                              min_stat=None):
+        """Collocates of one node in several groups of documents, side by side: the top_n of each
+        group, among those whose sort statistic is at least min_stat there. Also the collocates
         that are key for each group: co-occurrence counts of the group vs the other groups pooled,
         relative to the number of window positions in each (log-likelihood, Log Ratio)."""
         _check_stat(sort)
@@ -2886,6 +2909,8 @@ class Corpus:
                 continue
             st = assoc(g, c)
             key = np.nan_to_num(st[sort], nan=-np.inf)
+            if min_stat is not None:
+                c, key = c[key >= min_stat], key[key >= min_stat]
             cand.update(int(i) for i in c[np.argsort(-key, kind="stable")[:top_n]])
         cand = np.array(sorted(cand), dtype=np.int64)
         rows = [{"item": lex[i], "groups": []} for i in cand]
@@ -2932,7 +2957,7 @@ class Corpus:
         rows.sort(key=lambda r: np.inf if r["max_score"] is None else -r["max_score"])
         return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"],
                             "subcorpus": group_subcorpora[i] if group_subcorpora else None} for i, g in enumerate(G)],
-                "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n,
+                "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n, "min_stat": min_stat,
                 "expected": expected, "overlap_docs": overlap}
 
     # ------------------------------------------------------------------ lexical tables, CA

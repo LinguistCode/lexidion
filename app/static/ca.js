@@ -80,7 +80,7 @@ async function runCa() {
     CA.res = res; CA.key = key; CA.body = body;
     caAxisSelects(res);
     renderCa();
-  } catch (e) { if (live()) { $("#cor-summary").replaceChildren(); showError(e.message); } }
+  } catch (e) { if (live()) runFailed(e, caReset); }
 }
 
 function caAxisSelects(res) {

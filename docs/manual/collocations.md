@@ -262,7 +262,8 @@ not comparable between two nodes.
 - **Groups**: a document attribute with at most 8 values (each value is a group), or
   **subcorpora** (tick at least two);
 - **Top … per group**: the number of top collocates taken from each group (by **Sort by**); the
-  table lists the union of these lists;
+  table lists the union of these lists. With a **Min. value**, a group gives only its collocates
+  that reach it in that group; the value in the other groups is shown even if it is lower;
 - **Show**: *all* collocates, those *key for a group*, or those present *in every group* (with at
   least the minimum co-frequency).
 

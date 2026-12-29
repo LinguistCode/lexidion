@@ -742,7 +742,7 @@ def collocations_groups(r: CollGroupReq):
     t = time.time()
     res = c.collocations_by_group(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.attr, r.left, r.right, r.within_s,
                                   r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.top_n, r.group_attr,
-                                  r.group_subcorpora, r.unit, r.p_max, r.expected)
+                                  r.group_subcorpora, r.unit, r.p_max, r.expected, r.min_stat)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -1149,6 +1149,7 @@ class LexText(BaseModel):
 class LexCat(BaseModel):
     category: str
     words: list[str]
+    name: str | None = None        # the new name of the category
 
 
 class LexStop(BaseModel):
@@ -1183,7 +1184,7 @@ async def lexicon_upload(file: UploadFile = File(...), name: str = ""):
 @app.post("/api/lexicons")
 def lexicon_create(r: LexText):
     lex = LEX.create_from_text(r.name, r.text)
-    return {"id": lex["id"], "lexicons": LEX.list()}
+    return {"id": lex["id"], "lexicons": LEX.list(), "skipped": lex["skipped_multiword"]}
 
 
 @app.get("/api/lexicons/{lid}")
@@ -1193,8 +1194,8 @@ def lexicon_get(lid: str):
 
 @app.put("/api/lexicons/{lid}/category")
 def lexicon_category(lid: str, r: LexCat):
-    LEX.set_category(lid, r.category.strip(), r.words)
-    return {"lexicons": LEX.list()}
+    _, skipped = LEX.set_category(lid, r.category.strip(), r.words, r.name)
+    return {"lexicons": LEX.list(), "skipped": skipped}
 
 
 @app.post("/api/lexicons/{lid}/stop")

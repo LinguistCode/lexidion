@@ -315,3 +315,81 @@ def test_schema_file_that_is_damaged(tmp_path):
     (d / "schema.json").write_text("{", encoding="utf-8")
     assert any("schema.json" in p for p in Corpus(d).info()["problems"])
     assert json.loads((d / "index" / "meta.json").read_text())["n_docs"] == 4
+
+
+# ------------------------------------------------------------------ what a row and its button give
+@pytest.fixture()
+def mixed(tmp_path):
+    """"may" is a word, a number and a symbol; "x-1" has a part made of letters, "x1" has none."""
+    s = "may/may/MD/VERB may/may/CD/NUM may/may/SYM/SYM fear/fear/NN/NOUN x-1/code/NN/NOUN x1/code/NN/NOUN may/may/MD/VERB fear/fear/NN/NOUN"
+    return Corpus(write_index(tmp_path / "mixed", [{"file": f"{i}.txt", "meta": {"part": p}, "sents": [T(s), T(s)]}
+                                                   for i, p in enumerate("ABB")]))
+
+
+@pytest.mark.parametrize("unit, may, code", [("tokens", 24, 12), ("words", 18, 12), ("nopunctnum", 12, 12), ("alpha", 24, 6)])
+def test_word_list_rows_and_their_concordances_agree(mixed, unit, may, code):
+    rows = {r["item"]: r for r in mixed.wordlist(attr="lemma", unit=unit)["rows"]}
+    assert rows["may"]["f"] == may and rows["code"]["f"] == code
+    for n, skip in ((1, 0), (2, 0), (2, 2), (3, 1)):
+        for r in mixed.wordlist(attr="lemma", unit=unit, n=n, skip=skip)["rows"]:
+            assert len(set(mixed.hits(r["cql"])[0].tolist())) == r["f"], r
+    assert rows["fear"]["cql"] == '[lemma=="fear"]'          # no condition where none is needed
+
+
+@pytest.mark.parametrize("basis", ["tokens", "texts"])
+def test_keyword_rows_and_their_concordances_agree(tmp_path, basis):
+    a, b = "may/may/MD/VERB may/may/CD/NUM may/may/MD/VERB fear/fear/NN/NOUN", "may/may/CD/NUM code/code/NN/NOUN"
+    c = Corpus(write_index(tmp_path / "kw", [{"file": f"{i}.txt", "meta": {"part": p}, "sents": [T(s)]}
+                                             for i, (p, s) in enumerate([("A", a), ("A", a), ("B", b)])]))
+    sid = c.save_subcorpus("A", {"part": ["A"]}, {})["id"]
+    rows = c.keywords(sid, "rest", attr="lemma", unit="nopunctnum", min_freq=1, direction="both", p_max=1,
+                          basis=basis)["rows"]
+    assert {r["item"] for r in rows} == {"may", "fear", "code"}
+    for r in rows:
+        assert len(c.hits(r["cql"], sid)[0]) == r["focus" if basis == "tokens" else "focus_tokens"]
+
+
+def test_collocations_by_group_apply_the_minimum_value(client):
+    q = {"corpus": "hand", "query": "the", "qtype": "simple", "group_attr": "speaker", "min_fab": 1, "min_fb": 1, "sort": "mi"}
+    every = client.post("/api/collocations/groups", json=q).json()["rows"]
+    scores = sorted({g["score"] for r in every for g in r["groups"] if g["score"] is not None})
+    assert len(scores) > 1
+    cut = scores[len(scores) // 2]
+    got = client.post("/api/collocations/groups", json={**q, "min_stat": cut}).json()
+    assert got["min_stat"] == cut
+    assert [r["item"] for r in got["rows"]] == [r["item"] for r in every if any((g["score"] or -9e9) >= cut for g in r["groups"])]
+    assert 0 < len(got["rows"]) < len(every)
+    assert client.post("/api/collocations/groups", json={**q, "min_stat": 1e9}).json()["rows"] == []
+
+
+def test_one_of_the_documents_of_a_file(tmp_path):
+    c = Corpus(write_index(tmp_path / "same", [doc("a.txt", "fear"), doc("a.txt", "fear fear"), doc("b.txt", "fear")]))
+    rows = c.frequency('[lemma="fear"]', by="doc")["rows"]
+    assert [(r["name"], r["hits"]) for r in rows] == [("a.txt #2", 2), ("a.txt #1", 1), ("b.txt", 1)]
+    n = lambda q: len(c.hits('[lemma="fear"] ' + q)[0])  # noqa: E731
+    assert n(r'within <doc file="a\.txt #2"/>') == 2 and n(r'within <doc file="a\.txt"/>') == 3
+    assert n(r'!within <doc file="a\.txt #2"/>') == 2 and n(r'within <doc file=".*2"/>') == 0
+
+
+# ------------------------------------------------------------------ lexicon categories
+def test_a_category_is_renamed_not_copied(client):
+    put = lambda **b: client.put(f"/api/lexicons/{lid}/category", json=b)  # noqa: E731
+    lid = client.post("/api/lexicons", json={"name": "emo", "text": "fear\tbad\njoy\tgood\nsad\tlow"}).json()["id"]
+    client.post(f"/api/lexicons/{lid}/stop", json={"category": "good", "add": ["joy"]})
+    r = put(category="good", name="nice", words=["joy", "ice cream", "glad"])
+    assert r.json()["skipped"] == 1
+    lex = client.get(f"/api/lexicons/{lid}").json()
+    assert list(lex["categories"].items()) == [("bad", ["fear"]), ("nice", ["glad", "joy"]), ("low", ["sad"])]
+    assert lex["stop"] == {"nice": ["joy"]}
+    r = put(category="nice", name="bad", words=["joy"])
+    assert r.status_code == 400 and "already has a category" in r.json()["detail"]
+    r = put(category="nice", words=["ice cream"])
+    assert r.status_code == 400 and "multi-word" in r.json()["detail"]
+    assert client.get(f"/api/lexicons/{lid}").json()["categories"] == lex["categories"]
+    put(category="new", words=["calm"])                       # a category that does not exist is added
+    assert "new" in client.get(f"/api/lexicons/{lid}").json()["categories"]
+
+
+def test_typed_multi_word_entries_are_reported(client):
+    r = client.post("/api/lexicons", json={"name": "typed", "text": "fear\nice cream\nold age"}).json()
+    assert r["skipped"] == 2

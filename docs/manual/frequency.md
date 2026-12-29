@@ -108,7 +108,8 @@ document starts (at most 300 documents), and **CSV** downloads the curves.
 **Table by document.** The documents with at least one hit, most hits first (up to 1,000), with
 their first attributes, hits, relative frequency and size, and in **Dispersion** a small plot of
 the positions of the hits in the document, cut into 100 equal parts. With **documents without
-hits**, the other documents follow, with a frequency of 0. In the demo corpus, the Brussels speech
+hits**, the other documents follow, with a frequency of 0. Documents that have the same file name
+are listed as *name #1*, *name #2*… in corpus order, and **P** opens the lines of that one. In the demo corpus, the Brussels speech
 of 21 February 2005 has the most hits of *freedom* (25, 6,185 per million).
 
 ![Frequency of freedom by document](../../app/static/manual/img/frequency-documents.webp)

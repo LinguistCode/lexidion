@@ -14,7 +14,12 @@ function wlSyncOpts() {
   if (n === 1) $("#wl-skip").value = "0";
   const min = $("#wl-min");
   min.min = n === 1 ? "1" : "2";
-  if (n > 1 && +min.value < 2) min.value = "2";
+  // n-grams seen once are not listed: a minimum of 1 becomes 2, and is back with single items
+  if (n > 1 && +min.value < 2) { min.dataset.before = min.value; min.value = "2"; }
+  else if (n === 1 && min.dataset.before !== undefined) {
+    if (min.value === "2") min.value = min.dataset.before;
+    delete min.dataset.before;
+  }
 }
 
 function wlBody(page = 1) {
@@ -37,7 +42,7 @@ async function runWl(page = 1, from = null) {
     if (!live()) return;
     WL.key = key;
     renderWl(res, body);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, wlReset); }
 }
 
 function wlWhat(s) {
@@ -114,6 +119,7 @@ function wlBind() {
   $("#wl-run").addEventListener("click", () => runWl(1));
   $("#wl-csv").addEventListener("click", wlCsv);
   $("#wl-n").addEventListener("change", wlSyncOpts);
+  $("#wl-min").addEventListener("input", () => { delete $("#wl-min").dataset.before; });   // a value typed is kept
   $("#wl-regex").addEventListener("keydown", e => { if (e.key === "Enter") runWl(1); });
   $("#kw-n").addEventListener("change", kwSyncN);
   wlSyncOpts();

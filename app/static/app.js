@@ -57,9 +57,15 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("corpus." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("corpus." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
+// The corpus, its subcorpus, the query and the lexicon in use belong to the window (sessionStorage), so
+// that two windows can work on different ones; a new window starts with those used last (localStorage).
+const ownStore = {
+  get(k, d) { try { const v = sessionStorage.getItem("corpus." + k); return v === null ? store.get(k, d) : JSON.parse(v); } catch { return store.get(k, d); } },
+  set(k, v) { store.set(k, v); try { sessionStorage.setItem("corpus." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
 const S = {
   info: null, gen: 0, defs: 0, page: "dash", corpus: null, corpora: [], unreadable: [], collView: "table",
-  q: store.get("q", { qtype: "simple", text: "", match_case: false, default_attr: "word" }),
+  q: ownStore.get("q", { qtype: "simple", text: "", match_case: false, default_attr: "word" }),
   filter: null,
   view: store.get("view", { view: "kwic", show: "word", ctx: 10, pageSize: 50, sort: "none", sortAttr: "lc" }),
   kwic: null, kwicPage: 1, showForm: true,
@@ -105,7 +111,39 @@ function latest(tool) {
 }
 // What a result was asked for, kept with it (res._ask): its summary, its P buttons and its CSV must
 // not follow the controls, which can change afterwards.
-const ask = () => ({ sub: $("#subc").value || null, subName: subcName(), filter: S.filter, unit: unit() });
+const ask = () => ({ sub: $("#subc").value || null, subName: subcName(), filter: S.filter, unit: unit(), defs: S.defs });
+// a result on screen made with another subcorpus, or before a subcorpus or the metadata was changed
+const outdated = res => !!res && (res._ask.sub !== ($("#subc").value || null) || res._ask.defs !== S.defs);
+
+// Empties the page of a tool: for a new corpus, and after a run that failed (its error must not stand
+// above the results of the run before). wlReset, caReset, ufaClear, lexDrop… do the same for the others.
+const emptied = (...ids) => ids.forEach(x => { $("#" + x).replaceChildren(); delete S.tables[x]; });
+const CLEAR = {
+  freq() {
+    S.freqRes = S.ranFor.freq = null; Object.assign(PG, { res: null, key: null, plot: null });
+    emptied("fr-table", "fr-summary", "fr-stats"); $("#fr-plot-card").hidden = $("#fr-csv").disabled = true;
+  },
+  coll() {
+    S.collRes = S.collBody = S.ranFor.coll = null; NET.nodes = []; NET.body = null;
+    emptied("c-table", "c-summary", "net", "net-side"); $("#c-csv").disabled = true;
+    CLEAR.cg();
+  },
+  cg() { S.cgRes = S.cgKey = null; emptied("cg-table", "cg-summary"); $("#cg-csv").disabled = true; },
+  cmp() {
+    S.cmpRes = S.ranFor.cmp = null;
+    emptied("cmp-groups", "cmp-pairs", "cmp-summary", "cmp-stats", "cmp-notes"); $("#cmp-plot-card").hidden = $("#cmp-csv").disabled = true;
+  },
+  div() {
+    S.dvRes = S.dvKey = null;
+    emptied("dv-groups", "dv-docs", "dv-stats", "dv-summary"); $("#dv-plot-card").hidden = $("#dv-pairs-wrap").hidden = $("#dv-csv").disabled = true;
+  },
+  time() {
+    S.timeRes = S.ranFor.time = null;
+    emptied("t-table", "t-summary", "t-stats"); $("#t-chart-card").hidden = $("#t-csv").disabled = true;
+  },
+  kw() { S.kwRes = null; emptied("kw-table", "kw-summary"); $("#kw-csv").disabled = true; },
+};
+function runFailed(e, clear) { clear(); showError(e.message); }
 
 // quiet: no busy overlay (background polling). Errors carry .status and the server's .detail.
 async function api(path, body, method, { quiet = false } = {}) {
@@ -330,7 +368,7 @@ const subcName = () => $("#subc").selectedOptions[0]?.textContent || "Whole corp
 
 function setQuery(q, { history = true } = {}) {
   S.q = { ...S.q, ...q };
-  store.set("q", S.q);
+  ownStore.set("q", S.q);
   if (history && S.q.text.trim()) {
     const h = store.get("history", []).filter(x => !(x.qtype === S.q.qtype && x.text === S.q.text));
     h.unshift({ qtype: S.q.qtype, text: S.q.text, match_case: S.q.match_case, default_attr: S.q.default_attr });
@@ -470,7 +508,8 @@ function manualPdfButton(hasPdf) {
 function setPage(p, push = true) {
   let sec = null;                                   // #help/<section of the manual>
   if (p.startsWith("help/")) { sec = p.slice(5); p = "help"; }
-  if (!$("#page-" + p)) p = "dash";
+  const unknown = !document.getElementById("page-" + p);   // not a selector: an address can hold any character
+  if (unknown) p = "dash";
   if (!S.info && !NO_CORPUS_PAGES.has(p)) p = "corpora";   // no corpus yet (or it failed to load)
   S.page = p;
   $$(".page").forEach(s => s.classList.toggle("on", s.id === "page-" + p));
@@ -482,7 +521,8 @@ function setPage(p, push = true) {
   closeMenus();
   showError("");
   const hash = "#" + (sec ? `help/${sec}` : p);
-  if (push && location.hash !== hash) history.pushState(null, "", hash);
+  if (unknown) history.replaceState(null, "", hash);
+  else if (push && location.hash !== hash) history.pushState(null, "", hash);
   if (p === "help") showManual(sec);
   if (p === "kwic") showKwicView();
   if (p === "dash") renderHistory();
@@ -685,6 +725,9 @@ async function runKwic(page = 1) {
   } catch (e) {
     if (seq !== S.kwicSeq) return true;
     showError(e.message);
+    // lines of another query or subcorpus do not stay under the new one (a filter that failed is undone by its caller)
+    const about = b => JSON.stringify([b.query, b.qtype, b.match_case, b.default_attr, b.subcorpus]);
+    if (S.page === "kwic" && S.kwic && about(S.kwic.body) !== about(body)) S.kwic = null;
     if (S.page === "kwic" && !S.kwic) { S.showForm = true; showKwicView(); }
     return false;
   }
@@ -830,7 +873,7 @@ async function runFreq() {
     res._ask = q;
     S.ranFor.freq = key;
     renderFreq(res, by, attr);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.freq); }
 }
 const freqKey = () => $("#fr-by").value + ($("#fr-by").value === "doc" && $("#fr-zero").checked ? ":zero" : "");
 // dispersion plot: one lane per group of documents, the hits binned along the lane's text
@@ -928,8 +971,8 @@ function renderFreq(res, by, attr) {
   } else if (by === "doc") {
     const extra = kwicKeys(null).slice(0, 2).map(attrOf).filter(Boolean).map(a => ({ key: "m_" + a.name, label: a.label, sortVal: r => r.meta[a.name] || "", fmt: r => r.meta[a.name] || "", csv: r => r.meta[a.name] || "" }));
     cols = [
-      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.value), sub, keepFilter)) },
-      { key: "value", label: "Document", cls: "doc-name", fmt: r => el("span", { title: r.value }, r.value) }, ...extra,
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.name || r.value), sub, keepFilter)) },
+      { key: "value", label: "Document", cls: "doc-name", csv: r => r.name || r.value, fmt: r => el("span", { title: r.name || r.value }, r.name || r.value) }, ...extra,
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
       rfBar,
       { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
@@ -1006,7 +1049,7 @@ async function runColl() {
     $("#c-csv").disabled = !res.rows.length;
     if (S.collView === "network") netInit();
     if (S.collView === "groups") runCollGroups();
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.coll); }
 }
 function collBody() {
   return { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
@@ -1292,7 +1335,7 @@ async function runCollGroups() {
     res._ask = q; res._body = body;
     S.cgRes = res; S.cgKey = key;
     renderCollGroups();
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.cg); }
 }
 function renderCollGroups() {
   const res = S.cgRes;
@@ -1301,7 +1344,7 @@ function renderCollGroups() {
   const n = res.groups.length;
   const rows = res.rows.filter(r => filter === "all" || (filter === "key" ? r.key_for : r.shared === n));
   const statName = collStatName(res.sort);
-  $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union); `,
+  $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group${res.min_stat == null ? "" : ` with ${statName} ≥ ${res.min_stat}`}, union); `,
     ...res.groups.flatMap((g, i) => [i ? "; " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), `; ${res.ms} ms`,
     res.overlap_docs ? `; ${fmtInt(res.overlap_docs)} documents are in more than one group, so no collocate is tested as key for a group (the group and the others pooled would share co-occurrences)` : "");
   const lines = (gi, item) => {
@@ -1333,7 +1376,7 @@ function exportCollGroups() {
   if (!res) return;
   const head = ["collocate", ...res.groups.flatMap(g => [`${g.label}_f`, `${g.label}_${res.sort}`, `${g.label}_LL`, `${g.label}_p`, `${g.label}_LogRatio`]), "key_for"];
   const lines = res.rows.map(r => [r.item, ...r.groups.flatMap(g => [g.f_ab, g.score ?? "", g.ll ?? "", g.p ?? "", g.log_ratio ?? ""]), r.key_for || ""].map(csvCell).join(","));
-  saveCsv(csvNote(res, `Bonferroni alpha ${res.alpha}`) + [head.map(csvCell).join(","), ...lines].join("\n"), "collocates_by_group.csv");
+  saveCsv(csvNote(res, ...(res.min_stat == null ? [] : [`${res.sort} >= ${res.min_stat}`]), `Bonferroni alpha ${res.alpha}`) + [head.map(csvCell).join(","), ...lines].join("\n"), "collocates_by_group.csv");
 }
 
 // ------------------------------------------------------------------ compare groups
@@ -1363,7 +1406,7 @@ async function runCmp() {
     res._ask = q;
     S.ranFor.cmp = key;
     renderCmp(res);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.cmp); }
 }
 function boxPlot(groups, o = {}) {
   const W = 1100, rowH = 46, padL = 160, padR = 30, top = 10;
@@ -1528,7 +1571,7 @@ async function runDiv() {
     res._ask = q;
     S.dvRes = res; S.dvKey = key;
     renderDiv();
-  } catch (e) { if (live()) { $("#dv-summary").replaceChildren(); showError(e.message); } }
+  } catch (e) { if (live()) runFailed(e, CLEAR.div); }
 }
 const DV_UNIT = { tokens: "tokens", words: "words", nopunctnum: "words", alpha: "letter-only words" };
 function renderDiv() {
@@ -1677,7 +1720,7 @@ async function runTime() {
     S.ranFor.time = key;
     S.timeRes = res;
     renderTime(res);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.time); }
 }
 function svgEl(svg, tag, attrs, text) {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1811,7 +1854,7 @@ async function runUfa() {
     res._ask = q;
     S.ufaRes = res; S.ufaKey = key;
     renderUfa(res);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, ufaClear); }
 }
 function renderUfa(res) {
   const used = res.periods.filter(p => p.enough).length;
@@ -1875,7 +1918,7 @@ async function runKw() {
   try {
     const res = await api("/api/keywords", body);
     if (live()) renderKw(res, body);
-  } catch (e) { if (live()) showError(e.message); }
+  } catch (e) { if (live()) runFailed(e, CLEAR.kw); }
 }
 const kwShared = res => (res.shared_docs ? `${fmtInt(res.shared_docs)} document${res.shared_docs > 1 ? "s" : ""} of the reference ${res.shared_docs > 1 ? "are" : "is"} also in the focus, and counted in the focus only: the tests compare two independent samples.` : "");
 function renderKw(res, body) {
@@ -1948,7 +1991,7 @@ async function loadCorpora() {
   S.corpora = r.corpora;
   S.unreadable = r.unreadable || [];     // folders the drive could not read (Corpora page)
   manualPdfButton(r.manual_pdf);
-  const saved = store.get("corpus", null);
+  const saved = ownStore.get("corpus", null);
   S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
   $("#corpus-chip").classList.toggle("no-corpus", !r.corpora.length);
   if (!r.corpora.length) $("#corpus-size").textContent = S.unreadable.length ? "corpus not readable" : "no corpus yet";
@@ -1967,27 +2010,16 @@ async function switchCorpus(id) {
   S.corpus = id;
   const gen = ++S.gen;                 // answers about the corpus left are dropped (see latest)
   corpusTitle();
-  store.set("corpus", id);
+  ownStore.set("corpus", id);
   S.kwic = null; S.showForm = true; S.filter = null; S.kwicSeq = (S.kwicSeq || 0) + 1; S.ctxLine = null;
   $("#drawer").hidden = true;
-  S.ranFor = { freq: null, coll: null, cmp: null, time: null };
-  for (const t of ["fr-table", "c-table", "kw-table", "cmp-groups", "cmp-pairs", "t-table", "u-table"]) { $("#" + t).replaceChildren(); delete S.tables[t]; }
+  for (const clear of Object.values(CLEAR)) clear();
   wlReset();
   ufaClear();
-  for (const x of ["#t-summary", "#t-stats"]) $(x).replaceChildren();
-  $("#t-chart-card").hidden = true;
-  for (const x of ["#fr-csv", "#c-csv", "#cg-csv", "#kw-csv", "#dv-csv", "#t-csv"]) $(x).disabled = true;
-  $("#fr-plot-card").hidden = true;
-  Object.assign(PG, { res: null, key: null, plot: null });
-  for (const x of ["#fr-summary", "#c-summary", "#kw-summary", "#fr-stats", "#cmp-summary", "#cmp-stats", "#cmp-notes"]) $(x).replaceChildren();
-  $("#cmp-plot-card").hidden = true; S.cmpRes = null; $("#cmp-csv").disabled = true;
-  S.freqRes = S.timeRes = S.kwRes = null;
   if (typeof codingReset === "function") codingReset();
-  S.dvRes = null; S.dvKey = null; $("#dv-plot-card").hidden = true; $("#dv-pairs-wrap").hidden = true; $("#dv-groups").replaceChildren(); $("#dv-docs").replaceChildren(); $("#dv-stats").replaceChildren(); $("#dv-summary").replaceChildren();
-  S.collRes = null; S.collBody = null; S.cgRes = null; S.cgKey = null; NET.nodes = []; NET.body = null; $("#net-side").replaceChildren(); $("#net").replaceChildren(); $("#cg-table").replaceChildren(); $("#cg-summary").replaceChildren();
   await loadInfo();
   if (gen !== S.gen) return;           // yet another corpus was opened meanwhile
-  const sc = store.get("subc." + S.corpus, "");
+  const sc = ownStore.get("subc." + S.corpus, "");
   setSubc([...$("#subc").options].some(o => o.value === sc) ? sc : "");
   syncRefType();
   setPage(S.page, false);
@@ -2302,7 +2334,7 @@ function init() {
   $("#unit").addEventListener("change", () => {
     store.set("unit", unit());
     if (S.page === "kwic" && S.kwic && !S.showForm) runKwic(S.kwicPage);
-    else if (["freq", "coll", "cmp", "time"].includes(S.page)) setPage(S.page, false);
+    else if (["freq", "coll", "cmp", "time", "lex"].includes(S.page)) setPage(S.page, false);
   });
   $("#subc").addEventListener("change", () => {
     setSubc($("#subc").value);
@@ -2310,7 +2342,7 @@ function init() {
     if (S.page === "ca") runCa();
     if (S.page === "wl") runWl(1);
     if (S.page === "kwic" && S.kwic && !S.showForm) runKwic(1);
-    else if (["freq", "coll", "cmp", "time"].includes(S.page)) setPage(S.page, false);
+    else if (["freq", "coll", "cmp", "time", "lex", "thes", "pat"].includes(S.page)) setPage(S.page, false);
   });
   // results toolbar
   $$("[data-menu]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); toggleMenu(b.dataset.menu, b); }));
@@ -2431,13 +2463,13 @@ function init() {
   const scripts = document.readyState === "complete" ? null : new Promise(done => document.addEventListener("DOMContentLoaded", done, { once: true }));
   loadCorpora().then(() => scripts).then(loadInfo).then(() => {
     if (S.info) {
-      const sc = store.get("subc." + S.corpus, "");
+      const sc = ownStore.get("subc." + S.corpus, "");
       if ([...$("#subc").options].some(o => o.value === sc)) setSubc(sc);
       syncRefType();
       fillForm();
     }
     setPage(location.hash.slice(1) || "dash", false);
-    const lost = S.unreadable.find(u => u.id && u.id === store.get("corpus", null));
+    const lost = S.unreadable.find(u => u.id && u.id === ownStore.get("corpus", null));
     if (lost) showError(`The corpus “${lost.id}” cannot be read at the moment (${lost.error}). See the Corpora page.`);
   }).catch(e => { showError(e.message); setPage("corpora", false); });
 }

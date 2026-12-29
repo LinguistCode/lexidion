@@ -30,8 +30,8 @@ that do not express the category in your corpus.
 
 In a list, a word ending in `*` matches any ending: `terror*` matches *terror*, *terrorist*,
 *terrorism*. Words are lowercased, and matching ignores case. Multi-word entries (*ice cream*) are
-skipped, since the list matches single tokens. **Edit words** changes the words of the current
-category; **Delete** removes the lexicon.
+left out, since the list matches single tokens, and a message gives their number. **Edit words**
+changes the words of the current category and its name (its excluded words follow); **Delete** removes the lexicon.
 
 Uploaded files (`.txt`, `.csv`, `.tsv`; separated by tabs, commas or semicolons; lines starting with
 `#` ignored) may have one of these formats:
